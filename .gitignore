@@ -1,2 +1,7 @@
 .env
 src/.env
+__pycache__/
+.venv/
+node_modules/
+frontend/dist/
+backend/app/inventory.sqlite3*
