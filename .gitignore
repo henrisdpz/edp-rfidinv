@@ -1,4 +1,5 @@
 .env
+.env.core-validation
 src/.env
 __pycache__/
 .venv/
