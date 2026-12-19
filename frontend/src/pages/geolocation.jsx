@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Building2, Clock3, LocateFixed, MapPin, Search } from 'lucide-react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import SearchSelect from './search-select.jsx';
+import SearchSelect from '../components/search-select.jsx';
 
 const sources = { gps: 'GPS do dispositivo', site: 'Coordenadas da localização', location: 'Coordenadas da localização superior' };
 const staleAfterMs = 7 * 24 * 60 * 60 * 1000;

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Building2, MapPin, Truck } from 'lucide-react';
-import CsvTransfer from './csv-transfer.jsx';
+import CsvTransfer from '../components/csv-transfer.jsx';
 
 export const catalogTypes = {
   location: { title: 'Localizações principais', singular: 'Localização principal', icon: MapPin },

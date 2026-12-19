@@ -58,3 +58,21 @@ Use **Importar → CSV** ou **Exportar CSV** no canto superior da lista. Selecio
 Ativos antigos alocados sem veículo mantêm a situação durante a migração. Novas alocações exigem um veículo da localização vinculada. Quando o registro antigo não possui um modelo técnico ou localização, a migração usa referências internas para satisfazer os vínculos obrigatórios do esquema. Na aplicação, esses ativos aparecem em **Ativos sem localização** quando aplicável.
 
 Para gerar o build do frontend, execute `npm.cmd run build` na pasta `frontend`.
+
+## Organização do código
+
+- `backend/app/main.py` inicia a API e reúne as rotas de autenticação, usuários, catálogo, equipamentos e geolocalização. Os modelos de entrada e saída ficam em `models.py`.
+- `backend/app/sqlite_schema.py` prepara o SQLite. O módulo `postgres.py` gerencia o PostgreSQL e executa os scripts SQL. O frontend e o backend também leem `init.sql` para montar os cadastros.
+- `frontend/src/main.jsx` inicia o React e controla o acesso à aplicação. As requisições ficam em `api.js`, a navegação em `navigation.jsx` e as regras de exibição dos equipamentos em `equipment.js`.
+- `frontend/src/pages/` reúne as telas. Em `frontend/src/components/` ficam os componentes de ativos, seleção com busca, transferência CSV, registros e logotipo.
+
+## Arquivos sem uso identificado
+
+A revisão dos pontos de entrada, importações e scripts do repositório encontrou dois candidatos. Ambos foram mantidos porque podem ter uso externo.
+
+| Arquivo | Evidência |
+| --- | --- |
+| `backend/app/db.py` | Nenhum módulo da aplicação importa esse arquivo. Ele define uma conexão alternativa com variáveis `PG*`. A API e as migrações usam `postgres.py`. |
+| `backend/app/.env.example` | Contém o modelo de configuração para `db.py`. A inicialização documentada usa o `.env.example` da raiz. |
+
+O arquivo `backend/app/inventory.sqlite3` pode conter dados locais e é usado quando não há `DATABASE_URL`. As pastas `.venv/`, `frontend/node_modules/`, `frontend/dist/` e `__pycache__/` contêm dependências ou arquivos gerados.

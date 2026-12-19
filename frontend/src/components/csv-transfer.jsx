@@ -1,6 +1,6 @@
 import { useId, useRef, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
-import { encodeCsv, parseCsv, validateCsv } from './csv.js';
+import { encodeCsv, parseCsv, validateCsv } from '../csv.js';
 
 export default function CsvTransfer({ filename, fields, getRows, importRows }) {
   const previewTitle = useId();
