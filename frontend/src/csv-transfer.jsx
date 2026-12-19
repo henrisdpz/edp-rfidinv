@@ -1,8 +1,11 @@
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
+import { ChevronDown } from 'lucide-react';
 import { encodeCsv, parseCsv, validateCsv } from './csv.js';
 
 export default function CsvTransfer({ filename, fields, getRows, importRows }) {
+  const previewTitle = useId();
   const dialog = useRef(null);
+  const menu = useRef(null);
   const [mode, setMode] = useState('export');
   const [separator, setSeparator] = useState(';');
   const [content, setContent] = useState('');
@@ -38,12 +41,14 @@ export default function CsvTransfer({ filename, fields, getRows, importRows }) {
     }
   }
 
-  function open() {
-    setMode('export');
+  function open(operation) {
+    if (menu.current) menu.current.open = false;
+    setMode(operation);
+    setError('');
     setContent('');
     setNotice('');
     dialog.current.showModal();
-    loadExport();
+    if (operation === 'export') loadExport();
   }
 
   async function readFile(file) {
@@ -90,16 +95,24 @@ export default function CsvTransfer({ filename, fields, getRows, importRows }) {
   }
 
   return <>
-    <button type="button" onClick={open}>CSV</button>
-    <dialog className="panel csv-dialog" ref={dialog} aria-label="Importar e exportar CSV"
+    <div className="csv-actions">
+      {importRows && <details className="csv-menu" ref={menu}
+        onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false; }}
+        onKeyDown={event => {
+          if (event.key === 'Escape') {
+            event.currentTarget.open = false;
+            event.currentTarget.querySelector('summary').focus();
+          }
+        }}>
+        <summary>Importar <ChevronDown aria-hidden="true" /></summary>
+        <div className="csv-options"><button type="button" onClick={() => open('import')}>CSV</button></div>
+      </details>}
+      <button type="button" className="csv-export" onClick={() => open('export')}>Exportar CSV</button>
+    </div>
+    <dialog className="panel csv-dialog" ref={dialog} aria-label={mode === 'import' ? 'Importar CSV' : 'Exportar CSV'}
       onCancel={event => { if (busy) event.preventDefault(); }}>
-      <div className="list-header"><h2>Importar e exportar CSV</h2></div>
+      <div className="list-header"><h2>{mode === 'import' ? 'Importar CSV' : 'Exportar CSV'}</h2></div>
       <fieldset disabled={busy}>
-        <div className="actions schema-tabs" role="group" aria-label="Operação CSV">
-          <button type="button" aria-pressed={mode === 'export'} onClick={() => { setMode('export'); loadExport(); }}>Exportar</button>
-          {importRows && <button type="button" aria-pressed={mode === 'import'}
-            onClick={() => { setMode('import'); setError(''); }}>Importar</button>}
-        </div>
         <label>Separador<select value={separator} onChange={event => setSeparator(event.target.value)}>
           <option value=";">Ponto e vírgula (;)</option><option value=",">Vírgula (,)</option>
           <option value={'\t'}>Tabulação</option><option value="|">Barra vertical (|)</option>
@@ -114,12 +127,16 @@ export default function CsvTransfer({ filename, fields, getRows, importRows }) {
         {busy && <p role="status">Processando…</p>}
         {notice && <p role="status">{notice}</p>}
         {(error || validationError) && <p role="alert" className="error">{error || validationError}</p>}
-        {preview.length > 0 && <div className="table-wrap"><table>
-          <caption>Prévia das primeiras cinco linhas</caption>
-          <thead><tr>{preview[0].map((cell, index) => <th key={index}>{cell}</th>)}</tr></thead>
-          <tbody>{preview.slice(1).map((row, index) => <tr key={index}>
-            {row.map((cell, column) => <td key={column}>{String(cell ?? '')}</td>)}</tr>)}</tbody>
-        </table></div>}
+        {preview.length > 0 && <div className="csv-preview">
+          <h3 id={previewTitle}>Prévia das primeiras cinco linhas</h3>
+          <div className="table-wrap wide-table-scroll" role="region" aria-labelledby={previewTitle} tabIndex={0}>
+            <table>
+              <thead><tr>{preview[0].map((cell, index) => <th key={index} scope="col">{cell}</th>)}</tr></thead>
+              <tbody>{preview.slice(1).map((row, index) => <tr key={index}>
+                {row.map((cell, column) => <td key={column}>{String(cell ?? '')}</td>)}</tr>)}</tbody>
+            </table>
+          </div>
+        </div>}
         <div className="actions">
           {mode === 'export' ? <button type="button" className="primary" disabled={!exportRows} onClick={download}>Baixar CSV</button>
             : <button type="button" className="primary" disabled={!values} onClick={submitImport}>Confirmar importação</button>}

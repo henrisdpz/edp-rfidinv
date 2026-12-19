@@ -2,8 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Building2, Clock3, LocateFixed, MapPin, Search } from 'lucide-react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import SearchSelect from './search-select.jsx';
 
-const sources = { gps: 'GPS do dispositivo', site: 'Coordenadas da sede', location: 'Coordenadas da localização' };
+const sources = { gps: 'GPS do dispositivo', site: 'Coordenadas da localização', location: 'Coordenadas da localização superior' };
 const staleAfterMs = 7 * 24 * 60 * 60 * 1000;
 const dateFormat = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
 const initialResults = { assets: [], sites: [] };
@@ -110,7 +111,7 @@ function currentCoordinates() {
     }
     navigator.geolocation.getCurrentPosition(
       ({ coords }) => resolve({ latitude: coords.latitude, longitude: coords.longitude }),
-      () => reject(new Error('Não foi possível obter a posição. Confira a permissão do navegador ou use a sede.')),
+      () => reject(new Error('Não foi possível obter a posição. Confira a permissão do navegador ou use a localização cadastrada.')),
       { enableHighAccuracy: false, timeout: 10000, maximumAge: 0 },
     );
   });
@@ -122,7 +123,7 @@ export default function GeolocationPage({ api, equipment, canEdit }) {
   const [appliedQuery, setAppliedQuery] = useState('');
   const [focus, setFocus] = useState(null);
   const [history, setHistory] = useState(null);
-  const [selectedAsset, setSelectedAsset] = useState('');
+  const [selectedAsset, setSelectedAsset] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -233,8 +234,8 @@ export default function GeolocationPage({ api, equipment, canEdit }) {
           </ul> : <p>Nenhuma leitura registrada.</p>}
         </> : <>
           <form className="map-search" onSubmit={search}>
-            <label>Buscar ativo ou sede<input type="search" maxLength={120} value={query}
-              placeholder="Nome, patrimônio ou sede" onChange={event => setQuery(event.target.value)} /></label>
+            <label>Buscar ativo ou localização<input type="search" maxLength={120} value={query}
+              placeholder="Nome, patrimônio ou localização" onChange={event => setQuery(event.target.value)} /></label>
             <button type="submit" className="with-icon" disabled={busy}><Search aria-hidden="true" />Buscar</button>
           </form>
           <p className="position-stale"><Clock3 aria-hidden="true" /> Posição antiga a partir de 7 dias</p>
@@ -257,17 +258,15 @@ export default function GeolocationPage({ api, equipment, canEdit }) {
               </button>
             </li>)}
           </ul>
-          {!data.assets.length && !data.sites.length && <p role="status">{busy ? 'Carregando posições…' : 'Nenhum ativo ou sede encontrado.'}</p>}
+          {!data.assets.length && !data.sites.length && <p role="status">{busy ? 'Carregando posições…' : 'Nenhum ativo ou localização encontrada.'}</p>}
           {canEdit && <section className="record-position">
             <h2>Registrar leitura</h2>
-            <label>Ativo
-              <select value={selectedAsset} disabled={busy} onChange={event => setSelectedAsset(event.target.value)}>
-                <option value="">Selecione</option>
-                {equipment?.map(asset => <option key={asset.id} value={asset.id}>{asset.asset_tag} · {asset.name}</option>)}
-              </select>
-            </label>
+            <div className="reference-field"><span>Ativo</span>
+              <SearchSelect label="Ativo" value={selectedAsset} disabled={busy} onChange={setSelectedAsset}
+                options={(equipment ?? []).map(asset => ({ value: asset.id, label: asset.asset_tag + ' · ' + asset.name }))} />
+            </div>
             <div className="actions">
-              <button type="button" className="primary" disabled={busy || !selectedAsset} onClick={() => record(false)}>Usar sede</button>
+              <button type="button" className="primary" disabled={busy || !selectedAsset} onClick={() => record(false)}>Usar localização cadastrada</button>
               <button type="button" className="with-icon" disabled={busy || !selectedAsset} onClick={() => record(true)}>
                 <LocateFixed aria-hidden="true" />Usar GPS agora
               </button>

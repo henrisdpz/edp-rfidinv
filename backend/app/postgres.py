@@ -42,6 +42,8 @@ class PostgresConnection:
 
 Connection = sqlite3.Connection | PostgresConnection
 INTEGRITY_ERRORS = (sqlite3.IntegrityError, psycopg.IntegrityError)
+MAINTENANCE_STATUS_CONSTRAINT = "ck_equipment_status_managed_by_maintenance"
+MAINTENANCE_STATUS_MESSAGE = "Conclua ou cancele as ordens em execução antes de alterar a situação do equipamento."
 
 
 def begin_write(connection: Connection):
@@ -118,11 +120,12 @@ def migrate(url: str, source: Path | None):
             ).fetchone():
                 raise RuntimeError("A importação inicial do SQLite deve ocorrer junto com a primeira migração para core.")
             import_sqlite(connection, source)
-        if not connection.execute(
-            "SELECT 1 FROM schema_migration WHERE name = 'core_inventory.sql'"
-        ).fetchone():
-            connection.execute((APP_DIR / "core_inventory.sql").read_text(encoding="utf-8"), prepare=False)
-            connection.execute("INSERT INTO schema_migration(name) VALUES ('core_inventory.sql')")
+        for filename in ("core_inventory.sql", "maintenance_status.sql", "equipment_zone.sql"):
+            if not connection.execute(
+                "SELECT 1 FROM schema_migration WHERE name = %s", (filename,)
+            ).fetchone():
+                connection.execute((APP_DIR / filename).read_text(encoding="utf-8"), prepare=False)
+                connection.execute("INSERT INTO schema_migration(name) VALUES (%s)", (filename,))
         connection.execute("UPDATE users SET role = 'admin' WHERE lower(username) = 'e714313'")
     print("Esquema PostgreSQL atualizado.")
 

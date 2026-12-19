@@ -21,9 +21,9 @@ Entre com uma conta fornecida pela administração. Todas as contas acessam o me
 
 Use **Ativo pai** para vincular um equipamento a outro. Em **Hierarquia**, abra ou recolha as pastas e use **Novo filho** para cadastrar um ativo com o pai já selecionado. A busca preserva o caminho até os resultados. Ao remover um ativo pela **Tabela**, seus filhos diretos passam ao nível principal e levam consigo seus próprios descendentes.
 
-Em **Configurações**, crie uma localização e depois suas sedes. Cada veículo é cadastrado com uma placa e uma sede. No formulário de equipamento, vincule a sede e, se necessário, um veículo da mesma sede. A hierarquia agrupa os equipamentos por localização e sede. Equipamentos existentes aparecem em **Ativos sem sede** até receberem um vínculo.
+Em **Configurações → Estrutura**, cadastre as localizações e zonas da organização. Vincule cada veículo a uma localização base e informe a zona atual quando aplicável. Vincule o equipamento a uma localização e, se necessário, a um veículo.
 
-Em **Geolocalização**, procure por nome, patrimônio ou sede e selecione um resultado para centralizar o mapa. Operadores e administradores podem registrar uma leitura usando as coordenadas cadastradas da sede, as da localização superior ou uma captura pontual do GPS. Cadastre latitude e longitude em **Configurações → Sedes** ou **Localizações**. O histórico conserva as coordenadas e a origem de cada leitura, mesmo após editar a sede. Pontos com sete dias ou mais são sinalizados. A posição do ativo só é exibida após a primeira leitura.
+Em **Geolocalização**, procure por nome, patrimônio ou localização e selecione um resultado para centralizar o mapa. Operadores e administradores podem registrar uma leitura com as coordenadas da localização, da localização superior ou do GPS. Cadastre latitude e longitude em **Configurações → Estrutura → Localizações**. O histórico conserva as coordenadas e a origem de cada leitura. Pontos com sete dias ou mais são sinalizados. A posição do ativo aparece após a primeira leitura.
 
 ## PostgreSQL no Neon
 
@@ -48,11 +48,13 @@ A importação preserva usuários, senhas, ativos, vínculos de cadastro e leitu
 
 Use **Inventário** para os ativos e suas posições e **Operações** para ordens de manutenção e alertas. **Configurações** reúne os cadastros, **RFID** e **Referência do banco**. O cadastro RFID é manual. **Auditoria** fica abaixo de **Configurações** no menu lateral e recebe os lançamentos da tela de registros.
 
-Em **Configurações**, os formulários dos cadastros PostgreSQL incluem os campos de negócio editáveis. Use **Detalhes de locais e sedes** e **Detalhes da frota** para os dados complementares de endereço e veículo.
+Em **Configurações → Estrutura**, os cadastros PostgreSQL seguem a ordem **Organizações → Localizações → Zonas → Veículos → Equipamentos**. As sedes ficam em **Localizações**. Os formulários usam as definições de `backend/app/init.sql` para montar os campos, vínculos e opções. IDs e UUIDs públicos são gerados pelo banco e exibidos para consulta. As datas e os usuários de auditoria ficam a cargo do sistema. A árvore do inventário usa a localização e a zona atuais do veículo e recorre à localização base quando necessário.
 
-Use **CSV** no inventário ou na lista de um cadastro. Selecione ponto e vírgula, vírgula, tabulação ou barra vertical. A janela mostra o cabeçalho e até cinco linhas antes de baixar ou importar. A importação cria até 1.000 registros por arquivo UTF-8 e cancela o lote inteiro se houver erro. Use os nomes de colunas mostrados na janela e, para campos de vínculo como `parent_id` e `site_id`, os IDs dos registros existentes na base de destino.
+No PostgreSQL, uma ordem **Em execução** coloca seu equipamento **Em manutenção**. Quando a última ordem em execução é concluída ou cancelada, o equipamento volta à situação anterior. Equipamentos removidos do inventário são arquivados com seu histórico de manutenção.
+
+Use **Importar → CSV** ou **Exportar CSV** no canto superior da lista. Selecione ponto e vírgula, vírgula, tabulação ou barra vertical. A janela mostra o cabeçalho e até cinco linhas antes de baixar ou importar. A importação cria até 1.000 registros por arquivo UTF-8 e cancela o lote inteiro se houver erro. Use os nomes de colunas mostrados na janela e, para os campos de vínculo, os IDs dos registros existentes na base de destino.
 
 
-Ativos antigos alocados sem veículo mantêm a situação durante a migração. Novas alocações exigem um veículo da sede. Quando o registro antigo não possui um modelo técnico ou sede, a migração usa referências internas para satisfazer os vínculos obrigatórios do esquema. Na aplicação, esses ativos continuam aparecendo como **Ativos sem sede** quando aplicável.
+Ativos antigos alocados sem veículo mantêm a situação durante a migração. Novas alocações exigem um veículo da localização vinculada. Quando o registro antigo não possui um modelo técnico ou localização, a migração usa referências internas para satisfazer os vínculos obrigatórios do esquema. Na aplicação, esses ativos aparecem em **Ativos sem localização** quando aplicável.
 
 Para gerar o build do frontend, execute `npm.cmd run build` na pasta `frontend`.

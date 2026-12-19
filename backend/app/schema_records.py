@@ -1,12 +1,19 @@
 from contextlib import contextmanager, closing, nullcontext
+from datetime import date
+import re
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from math import isfinite
+
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Response
 from psycopg import Error, sql
+from psycopg.types.json import Jsonb
 
-from .postgres import PostgresConnection, begin_write
+from .postgres import MAINTENANCE_STATUS_CONSTRAINT, MAINTENANCE_STATUS_MESSAGE, PostgresConnection, begin_write
+from .schema_fields import EDITABLE_TABLES, FOREIGN_KEYS, SOURCE, TABLE_DEFINITIONS, fields_for
+from .structure_archive import REMOVABLE_TABLES, active_record_filter, archive_record, audit_record
 
 
-# Fields exposed by the API. Secrets, raw payloads and audit snapshots stay in PostgreSQL.
+# Base columns for browsing. Editable tables also expose their form fields from init.sql.
 COLUMNS = {
     "core.organization": "organization_id legal_name trade_name country timezone is_active",
     "core.supplier": "supplier_id organization_id name contact_name email phone is_active",
@@ -29,93 +36,61 @@ COLUMNS = {
     "audit.audit_log": "audit_id changed_at table_schema table_name record_pk action changed_by application_name",
 }
 
-# An exclamation point marks a field required when creating a record.
-WRITABLE = {
-    "core.organization": "legal_name! trade_name tax_id country timezone is_active",
-    "core.supplier": "organization_id! name! tax_id contact_name email phone website is_active notes",
-    "core.location": (
-        "organization_id! code! name! type address_line! number complement district postal_code city! state_province "
-        "country latitude longitude geofence_radius_m timezone phone email cost_center opened_on closed_on is_active notes"
-    ),
-    "core.location_zone": "location_id! code! name! zone_type has_rfid_coverage capacity_vehicles is_active notes",
-    "core.vehicle": (
-        "organization_id! fleet_code! plate! brand! model! base_location_id! renavam chassis_vin year_manufacture "
-        "year_model color category ownership_type status capacity_kg capacity_m3 seats insurance_policy_number "
-        "insurance_expires_on licensing_expires_on acquired_on acquisition_cost currency sold_on is_active notes"
-    ),
-    "core.equipment_category": (
-        "organization_id! code! name! description is_critical requires_calibration "
-        "calibration_interval_days maintenance_interval_days is_active"
-    ),
-    "core.equipment_model": (
-        "organization_id! equipment_category_id! manufacturer! model_name! part_number description "
-        "weight_kg length_mm width_mm height_mm unit_cost currency datasheet_url is_active"
-    ),
-    "core.equipment": "organization_id! equipment_model_id! asset_tag! serial_number name! home_location_id! status condition",
-    "rfid.tag": (
-        "organization_id! epc! tid manufacturer chip_model memory_user_bits printed_code lot_number "
-        "status is_locked retired_reason battery_pct notes"
-    ),
-    "rfid.reader": (
-        "organization_id! location_id! code! name! reader_type manufacturer model serial_number "
-        "mac_address ip_address hostname port firmware_version antenna_count max_tx_power_dbm "
-        "default_direction status installed_on warranty_expires_on is_active notes"
-    ),
-    "rfid.antenna": (
-        "reader_id! port_number! name zone_id gain_dbi tx_power_dbm rx_sensitivity_dbm beam_angle_deg "
-        "mounting_position mounting_height_cm azimuth_deg tilt_deg cable_loss_db is_enabled notes"
-    ),
-    "ops.maintenance_order": "organization_id! order_number! maintenance_type! equipment_id vehicle_id reader_id",
+CONSTRAINT_FIELDS = {
+    name: columns.split(", ")
+    for name, columns in re.findall(r"ADD CONSTRAINT (\w+) (?:UNIQUE|FOREIGN KEY) \(([\w, ]+)\)", SOURCE)
 }
+DOMAIN_FIELDS = {
+    "country_code": ("country", "Use o código de duas letras, como BR para Brasil."),
+    "postal_code": ("postal_code", "Informe um CEP válido."),
+    "email": ("email", "Informe um endereço de e-mail válido."),
+    "phone": ("phone", "Informe um telefone válido, com 7 a 20 caracteres."),
+    "plate": ("plate", "Use 5 a 8 letras maiúsculas ou dígitos."),
+    "epc_hex": ("epc", "Use 8 a 64 dígitos hexadecimais."),
+    "tid_hex": ("tid", "Use 16 a 48 dígitos hexadecimais."),
+}
+FIELD_NAMES = {"country": "País", "postal_code": "CEP", "email": "E-mail", "phone": "Telefone",
+               "plate": "Placa", "code": "Código", "organization_id": "Organização", "timezone": "Fuso horário",
+               "latitude": "Latitude", "longitude": "Longitude", "port": "Porta", "status": "Situação",
+               "asset_tag": "Patrimônio", "order_number": "Número da ordem"}
 
-REFERENCES = {
-    "organization_id": "core.organization", "location_id": "core.location",
-    "base_location_id": "core.location", "home_location_id": "core.location",
-    "equipment_category_id": "core.equipment_category", "equipment_model_id": "core.equipment_model",
-    "zone_id": "core.location_zone",
-    "reader_id": "rfid.reader", "equipment_id": "core.equipment", "vehicle_id": "core.vehicle",
-}
-BOOLEAN_FIELDS = {"is_critical", "requires_calibration", "is_enabled", "is_active", "has_rfid_coverage", "is_locked"}
-DECIMAL_FIELDS = {
-    "latitude", "longitude", "capacity_kg", "capacity_m3", "acquisition_cost", "unit_cost", "weight_kg",
-    "max_tx_power_dbm", "gain_dbi", "tx_power_dbm", "rx_sensitivity_dbm", "cable_loss_db",
-}
-NUMBER_FIELDS = {
-    "capacity_vehicles", "port_number", "geofence_radius_m", "year_manufacture", "year_model", "seats",
-    "calibration_interval_days", "maintenance_interval_days", "length_mm", "width_mm", "height_mm",
-    "memory_user_bits", "battery_pct", "port", "antenna_count", "beam_angle_deg", "mounting_height_cm",
-    "azimuth_deg", "tilt_deg", *DECIMAL_FIELDS,
-}
-DATE_FIELDS = {
-    "opened_on", "closed_on", "insurance_expires_on", "licensing_expires_on", "acquired_on",
-    "sold_on", "installed_on", "warranty_expires_on",
-}
-CHOICES = {
-    "type": "HEADQUARTERS BRANCH WAREHOUSE DISTRIBUTION_CENTER GARAGE YARD WORKSHOP CUSTOMER_SITE OTHER".split(),
-    "zone_type": "DOCK STORAGE PARKING GATE WORKSHOP OFFICE LABORATORY OTHER".split(),
-    "condition": "NEW GOOD FAIR POOR DAMAGED".split(),
-    "maintenance_type": "PREVENTIVE CORRECTIVE CALIBRATION INSPECTION UPGRADE".split(),
-    "reader_type": "FIXED_PORTAL FIXED_SINGLE_ANTENNA HANDHELD VEHICLE_MOUNTED DESKTOP_ENCODER GATEWAY_BLE".split(),
-    "default_direction": "IN OUT UNKNOWN".split(),
-    "category": "LIGHT_DUTY_VEHICLE MEDIUM_DUTY_VEHICLE HEAVY_DUTY_VEHICLE OTHER".split(),
-    "ownership_type": "OWNED LEASED RENTED THIRD_PARTY".split(),
-}
-STATUSES = {
-    "core.equipment": "IN_STOCK ASSIGNED IN_TRANSIT IN_MAINTENANCE LOANED QUARANTINE LOST DISCARDED".split(),
-    "core.vehicle": "ACTIVE INACTIVE IN_MAINTENANCE RESERVED SOLD SCRAPPED STOLEN".split(),
-    "rfid.tag": "NEW ENCODED ACTIVE DAMAGED LOST RETIRED".split(),
-    "rfid.reader": "ONLINE OFFLINE DEGRADED MAINTENANCE DECOMMISSIONED".split(),
-}
-NON_NULL_OPTIONAL = {"country", "timezone", "status", "currency", "antenna_count", *BOOLEAN_FIELDS, *CHOICES}
-INTEGER_LIMITS = {
-    "capacity_vehicles": (0, 2**31),
-    "port": (1, 65536),
-    "port_number": (1, 2**15),
-    "antenna_count": (1, 2**15),
-    "battery_pct": (0, 101),
-    "azimuth_deg": (0, 360),
-}
 
+def field_name(key):
+    return FIELD_NAMES.get(key, key.replace("_", " ").capitalize())
+
+
+def write_error(error):
+    diagnostic = error.diag
+    constraint = diagnostic.constraint_name or ""
+    state = error.sqlstate or ""
+    if constraint == MAINTENANCE_STATUS_CONSTRAINT:
+        return HTTPException(409, MAINTENANCE_STATUS_MESSAGE)
+    fields = CONSTRAINT_FIELDS.get(constraint, [])
+    if not fields and diagnostic.column_name:
+        fields = [diagnostic.column_name]
+    label = ", ".join(field_name(field) for field in fields)
+    if state == "23505":
+        return HTTPException(409, f"Já existe um registro com esta combinação de campos: {label}." if label else
+                             "Já existe um registro com os mesmos valores em um campo que precisa ser único.")
+    if state == "23503":
+        return HTTPException(409, f"{label}: o registro vinculado não existe ou ainda está em uso." if label else
+                             "Um registro vinculado não existe ou ainda está em uso.")
+    if state == "23502" and label:
+        return HTTPException(422, f"Preencha o campo {label}.")
+    domain = DOMAIN_FIELDS.get(diagnostic.datatype_name or constraint.removesuffix("_check"))
+    if domain:
+        return HTTPException(422, f"{field_name(domain[0])}: {domain[1]}")
+    if state[:2] in {"22", "23"}:
+        if label:
+            return HTTPException(422, f"{label}: valor fora do formato ou do limite permitido.")
+        # Constraint names come from SQL metadata, never from submitted values.
+        matches = [key for key in FIELD_NAMES if re.search(r"(?:^|_)" + key + r"(?:_|$)", constraint)]
+        if matches:
+            return HTTPException(422, f"Confira o valor de {', '.join(map(field_name, matches))}.")
+        if constraint:
+            return HTTPException(422, f"Os dados não atendem à regra {constraint}.")
+        return HTTPException(422, "O valor está fora do formato ou do limite permitido pelo cadastro.")
+    return None
 
 def get_table(table):
     if table not in COLUMNS:
@@ -125,69 +100,100 @@ def get_table(table):
     return sql.Identifier(*table.split(".")), columns
 
 
-def fields_for(table):
-    return [
-        {"name": name, "required": spec.endswith("!"), "reference": REFERENCES.get(name),
-         "choices": STATUSES.get(table) if name == "status" else CHOICES.get(name),
-         "type": "boolean" if name in BOOLEAN_FIELDS else "number" if name in NUMBER_FIELDS or name in REFERENCES
-         else "date" if name in DATE_FIELDS else "text", "decimal": name in DECIMAL_FIELDS}
-        for spec in WRITABLE.get(table, "").split()
-        for name in [spec.rstrip("!")]
-    ]
-
-
 def validate_values(table, values, creating):
-    fields = {field["name"]: field for field in fields_for(table)}
+    fields = {field["name"]: field for field in fields_for(table) if not field["readOnly"]}
     if not values or values.keys() - fields.keys():
         raise HTTPException(422, "Confira os campos editáveis desta tabela.")
-    if creating and any(field["required"] and field["name"] not in values for field in fields.values()):
-        raise HTTPException(422, "Preencha os campos obrigatórios.")
+    if creating:
+        missing = [field_name(name) for name, field in fields.items() if field["required"] and name not in values]
+        if missing:
+            raise HTTPException(422, "Preencha os campos obrigatórios: " + ", ".join(missing) + ".")
     cleaned = {}
     for key, value in values.items():
         field = fields[key]
         if isinstance(value, str):
             value = value.strip() or None
-        if value is None and (field["required"] or key in NON_NULL_OPTIONAL):
-            raise HTTPException(422, f"Preencha {key}.")
-        if value is not None:
+        if value is None:
+            if not field["nullable"]:
+                raise HTTPException(422, f"Preencha o campo {field_name(key)}.")
+        else:
+            kind = field["type"]
             if field["choices"]:
                 valid = value in field["choices"]
-            elif field["type"] == "boolean":
+            elif kind == "boolean":
                 valid = type(value) is bool
-            elif key in {"latitude", "longitude"}:
-                limit = 90 if key == "latitude" else 180
-                valid = type(value) in {int, float} and -limit <= value <= limit
-            elif key in DECIMAL_FIELDS:
-                valid = type(value) in {int, float} and -10**12 < value < 10**12
-            elif field["type"] == "number":
-                minimum, limit = (1, 2**53) if field["reference"] else INTEGER_LIMITS.get(key, (-2**31, 2**31))
-                valid = type(value) is int and minimum <= value < limit
+            elif kind == "json":
+                valid = isinstance(value, (dict, list))
+            elif kind == "number":
+                valid = type(value) is int or (field["decimal"] and type(value) is float and isfinite(value))
+                if field["reference"]:
+                    valid = valid and 0 < value < 2**53
+                if key in {"latitude", "last_latitude", "longitude", "last_longitude"}:
+                    limit = 90 if key.endswith("latitude") else 180
+                    valid = valid and -limit <= value <= limit
             else:
-                valid = isinstance(value, str) and len(value) <= (1000 if key in {"description", "notes"} else 180)
+                valid = isinstance(value, str)
             if not valid:
-                raise HTTPException(422, f"Valor inválido para {key}.")
+                raise HTTPException(422, f"Valor inválido para {field_name(key)}.")
+            definition = TABLE_DEFINITIONS[table][key]
+            if definition.startswith("core.country_code") and not re.fullmatch(r"[A-Za-z]{2}", value):
+                raise HTTPException(422, "País: informe o código de duas letras, como BR para Brasil.")
+            if definition.startswith("core.country_code"):
+                value = value.upper()
+            if kind == "date":
+                try:
+                    value = date.fromisoformat(value).isoformat()
+                except ValueError as error:
+                    raise HTTPException(422, f"{field_name(key)}: use uma data válida no formato AAAA-MM-DD.") from error
         cleaned[key] = value
     return cleaned
 
 
-def check_relationships(db, table, values):
+def check_relationships(db, table, values, record_id):
     if table == "core.location" and (values.get("latitude") is None) != (values.get("longitude") is None):
         raise HTTPException(422, "Informe latitude e longitude juntas.")
     targets = ("equipment_id", "vehicle_id", "reader_id")
     if table == "ops.maintenance_order" and sum(values.get(target) is not None for target in targets) != 1:
         raise HTTPException(422, "Selecione um único alvo da manutenção: equipamento, veículo ou leitor.")
+    if table == "ops.maintenance_order" and values.get("status") == "IN_PROGRESS" and values.get("equipment_id") is not None:
+        if not db.execute("SELECT 1 FROM core.equipment WHERE equipment_id = %s AND deleted_at IS NULL",
+                          (values["equipment_id"],)).fetchone():
+            raise HTTPException(409, "O equipamento já foi removido do inventário.")
+    parent_field = {"core.location": "parent_location_id", "core.equipment_category": "parent_category_id"}.get(table)
+    if parent_field and record_id is not None and values.get(parent_field) is not None:
+        target, key = FOREIGN_KEYS[table, parent_field]
+        parent, identity = map(sql.Identifier, (parent_field, key))
+        relation = sql.Identifier(*target.split("."))
+        ancestors = sql.SQL(
+            "WITH RECURSIVE ancestors(id, parent_id) AS ("
+            "SELECT {}, {} FROM {} WHERE {} = %s UNION "
+            "SELECT entry.{}, entry.{} FROM {} entry JOIN ancestors ON entry.{} = ancestors.parent_id"
+            ") SELECT 1 FROM ancestors WHERE id = %s"
+        ).format(identity, parent, relation, identity, identity, parent, relation, identity)
+        if db.execute(ancestors, (values[parent_field], record_id)).fetchone():
+            raise HTTPException(422, "O registro superior não pode ser o próprio registro nem um descendente.")
     organization = values.get("organization_id")
-    if organization is None:
-        return
-    for field in ("location_id", "base_location_id", "home_location_id", "equipment_category_id",
-                  "equipment_model_id", *targets):
-        if values.get(field) is None:
-            continue
-        query = sql.SQL("SELECT 1 FROM {} WHERE {} = %s AND organization_id = %s").format(
-            sql.Identifier(*REFERENCES[field].split(".")), sql.Identifier(field if "location" not in field else "location_id"),
-        )
-        if not db.execute(query, (values[field], organization)).fetchone():
-            raise HTTPException(422, f"O vínculo {field} deve pertencer à mesma organização.")
+    if organization is not None:
+        for field, value in values.items():
+            target = FOREIGN_KEYS.get((table, field))
+            if value is None or not target or target[0] == "core.organization":
+                continue
+            reference_table, reference_key = target
+            if "organization_id" not in TABLE_DEFINITIONS[reference_table]:
+                continue
+            query = sql.SQL("SELECT 1 FROM {} WHERE {} = %s AND organization_id = %s").format(
+                sql.Identifier(*reference_table.split(".")), sql.Identifier(reference_key),
+            )
+            if not db.execute(query, (value, organization)).fetchone():
+                raise HTTPException(422, f"O vínculo {field} deve pertencer à mesma organização.")
+
+    if table == "core.vehicle" and values.get("current_zone_id") is not None:
+        location_id = values.get("current_location_id") or values["base_location_id"]
+        if not db.execute(
+            "SELECT 1 FROM core.location_zone WHERE location_zone_id = %s AND location_id = %s",
+            (values["current_zone_id"], location_id),
+        ).fetchone():
+            raise HTTPException(422, "A zona atual deve pertencer à localização atual do veículo.")
 
 
 def build_router(connect, require_admin):
@@ -204,8 +210,8 @@ def build_router(connect, require_admin):
                         begin_write(connection)
                     yield connection.connection
                 except Error as error:
-                    if (error.sqlstate or "")[:2] in {"22", "23"}:
-                        raise HTTPException(409, "O banco rejeitou os dados. Confira formatos, vínculos e valores duplicados.") from error
+                    if failure := write_error(error):
+                        raise failure from error
                     raise
 
     @router.get("/{table}")
@@ -214,31 +220,86 @@ def build_router(connect, require_admin):
         relation, columns = get_table(table)
         names = sql.SQL(", ").join(map(sql.Identifier, columns))
         terms = sql.SQL(", ").join(sql.SQL("{}::text").format(sql.Identifier(column)) for column in columns)
+        active = active_record_filter(table)
         statement = sql.SQL(
-            "SELECT {} FROM {} WHERE strpos(lower(concat_ws(' ', {})), lower(%s)) > 0 "
+            "SELECT {} FROM {} WHERE strpos(lower(concat_ws(' ', {})), lower(%s)) > 0{} "
             "ORDER BY {} DESC LIMIT %s OFFSET %s"
-        ).format(names, relation, terms, sql.Identifier(columns[0]))
+        ).format(names, relation, terms, active, sql.Identifier(columns[0]))
         with database() as db:
             records = db.execute(statement, (q.strip(), limit + 1, offset)).fetchall()
-        return {"columns": columns, "rows": records[:limit], "has_more": len(records) > limit, "fields": fields_for(table)}
+        return {"columns": columns, "rows": records[:limit], "has_more": len(records) > limit,
+                "fields": fields_for(table), "can_remove": table in REMOVABLE_TABLES}
+
+    @router.get("/{table}/options")
+    def reference_options(table: str, q: str = Query(default="", max_length=120),
+                          selected: int | None = Query(default=None, gt=0, lt=2**53)):
+        relation, columns = get_table(table)
+        if table not in {target for target, _ in FOREIGN_KEYS.values()}:
+            raise HTTPException(404, "Referência não disponível.")
+        identity = sql.Identifier(columns[0])
+        label_columns = [name for name in ("trade_name", "legal_name", "name", "model_name", "asset_tag", "code", "plate", "epc") if name in columns]
+        label = sql.SQL("concat_ws(' · ', {})").format(sql.SQL(", ").join(
+            sql.SQL("nullif({}::text, '')").format(sql.Identifier(name)) for name in [*label_columns, columns[0]]
+        ))
+        active = active_record_filter(table)
+        if table not in REMOVABLE_TABLES and "deleted_at" in TABLE_DEFINITIONS[table]:
+            active = sql.SQL(" AND deleted_at IS NULL")
+        from_text = "áàâãäéèêëíìîïóòôõöúùûüç"
+        to_text = "aaaaaeeeeiiiiooooouuuuc"
+        search = sql.SQL(
+            "SELECT {} AS value, {} AS label FROM {} "
+            "WHERE strpos(translate(lower({}), %s, %s), translate(lower(%s), %s, %s)) > 0{} "
+            "ORDER BY label LIMIT 100"
+        ).format(identity, label, relation, label, active)
+        with database() as db:
+            rows = db.execute(search, (from_text, to_text, q.strip(), from_text, to_text)).fetchall()
+            if selected is not None and not any(row["value"] == selected for row in rows):
+                current = db.execute(sql.SQL("SELECT {} AS value, {} AS label FROM {} WHERE {} = %s").format(
+                    identity, label, relation, identity,
+                ), (selected,)).fetchone()
+                if current:
+                    rows.append(current)
+        return rows
 
     def save(table, values, administrator, record_id=None, *, connection=None):
         relation, columns = get_table(table)
-        if table not in WRITABLE:
+        if table not in EDITABLE_TABLES:
             raise HTTPException(405, "Tabela disponível somente para consulta.")
         identity = sql.Identifier(columns[0])
         values = validate_values(table, values, creating=record_id is None)
         with (database(write=True) if connection is None else nullcontext(connection)) as db:
+            if "timezone" in values and not db.execute(
+                "SELECT 1 FROM pg_timezone_names WHERE name = %s", (values["timezone"],),
+            ).fetchone():
+                raise HTTPException(422, "Fuso horário: selecione um fuso IANA, como America/Sao_Paulo.")
             current = None
             if record_id is not None:
                 projection = sql.SQL(", ").join(map(sql.Identifier, columns))
-                current = db.execute(sql.SQL("SELECT {} FROM {} WHERE {} = %s FOR UPDATE").format(
-                    projection, relation, identity), (record_id,)).fetchone()
+                active = active_record_filter(table)
+                current = db.execute(sql.SQL("SELECT {} FROM {} WHERE {} = %s{} FOR UPDATE").format(
+                    projection, relation, identity, active), (record_id,)).fetchone()
                 if not current:
                     raise HTTPException(404, "Registro não encontrado.")
                 if "organization_id" in values and values["organization_id"] != current.get("organization_id"):
                     raise HTTPException(422, "A organização do registro é fixa após o cadastro.")
-            check_relationships(db, table, {**(current or {}), **values})
+            for field, value in values.items():
+                reference = FOREIGN_KEYS.get((table, field))
+                if value is None or not reference or reference[0] not in REMOVABLE_TABLES:
+                    continue
+                if current is not None and current.get(field) == value:
+                    continue
+                target, key = reference
+                query = sql.SQL("SELECT 1 FROM {} WHERE {} = %s AND deleted_at IS NULL").format(
+                    sql.Identifier(*target.split(".")), sql.Identifier(key),
+                )
+                if not db.execute(query, (value,)).fetchone():
+                    raise HTTPException(422, f"Selecione um registro disponível para {field}.")
+            check_relationships(db, table, {**(current or {}), **values}, record_id)
+            if "updated_by" in TABLE_DEFINITIONS[table]:
+                values["updated_by"] = administrator.id
+            if current is None and "created_by" in TABLE_DEFINITIONS[table]:
+                values["created_by"] = administrator.id
+            values = {key: Jsonb(value) if isinstance(value, (dict, list)) else value for key, value in values.items()}
             if current is None:
                 names = sql.SQL(", ").join(map(sql.Identifier, values))
                 args = sql.SQL(", ").join([sql.Placeholder()] * len(values))
@@ -249,12 +310,7 @@ def build_router(connect, require_admin):
                 assignments = sql.SQL(", ").join(sql.SQL("{} = %s").format(sql.Identifier(key)) for key in values)
                 db.execute(sql.SQL("UPDATE {} SET {} WHERE {} = %s").format(
                     relation, assignments, identity), (*values.values(), record_id))
-            namespace, name = table.split(".")
-            db.execute(
-                "INSERT INTO audit.audit_log(table_schema, table_name, record_pk, action, changed_by, application_name) "
-                "VALUES (%s, %s, %s, %s, %s, 'inventario')",
-                (namespace, name, str(record_id), "INSERT" if current is None else "UPDATE", administrator.id),
-            )
+            audit_record(db, table, record_id, "INSERT" if current is None else "UPDATE", administrator.id)
         return {"id": record_id}
 
     @router.post("/{table}", status_code=201)
@@ -271,13 +327,20 @@ def build_router(connect, require_admin):
                 except HTTPException as error:
                     raise HTTPException(error.status_code, f"Linha {line}: {error.detail}") from error
                 except Error as error:
-                    if (error.sqlstate or "")[:2] in {"22", "23"}:
-                        raise HTTPException(409, f"Linha {line}: confira formatos, vínculos e valores duplicados.") from error
+                    if failure := write_error(error):
+                        raise HTTPException(failure.status_code, f"Linha {line}: {failure.detail}") from error
                     raise
         return {"count": len(rows)}
 
     @router.patch("/{table}/{record_id}")
     def update_record(table: str, record_id: int, values: dict, administrator=Depends(require_admin)):
         return save(table, values, administrator, record_id)
+
+    @router.delete("/{table}/{record_id}", status_code=204)
+    def remove_record(table: str, record_id: int, administrator=Depends(require_admin)):
+        get_table(table)
+        with database(write=True) as db:
+            archive_record(db, table, record_id, administrator.id)
+        return Response(status_code=204)
 
     return router

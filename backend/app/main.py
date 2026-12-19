@@ -10,13 +10,17 @@ import unicodedata
 from contextlib import asynccontextmanager, closing
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Body, Cookie, Depends, FastAPI, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from .postgres import INTEGRITY_ERRORS, Connection, PostgresConnection, begin_write
+from .postgres import (
+    INTEGRITY_ERRORS, MAINTENANCE_STATUS_CONSTRAINT, MAINTENANCE_STATUS_MESSAGE,
+    Connection, PostgresConnection, begin_write,
+)
 from .schema_records import build_router
+from .structure_archive import archive_record
 
 DATABASE = Path(__file__).with_name("inventory.sqlite3")
 SESSION_COOKIE = "inventory_session"
@@ -74,6 +78,11 @@ class EquipmentInput(BaseModel):
 
 class Equipment(EquipmentInput):
     id: int
+
+
+class EquipmentCreate(EquipmentInput):
+    organization_id: int | None = Field(default=None, gt=0)
+    zone_id: int | None = Field(default=None, gt=0)
 
 
 CatalogKind = Literal["location", "site", "vehicle"]
@@ -247,9 +256,10 @@ def require_admin(user: ManagedUser = Depends(current_user)) -> ManagedUser:
     return user
 
 
-def require_editor(user: ManagedUser = Depends(current_user)):
+def require_editor(user: ManagedUser = Depends(current_user)) -> ManagedUser:
     if user.role == "viewer":
         raise HTTPException(403, "Sua conta tem permissão apenas para consulta.")
+    return user
 
 
 def create_user(credentials: Credentials, role: Role, *, allow_primary: bool = False) -> ManagedUser:
@@ -271,7 +281,7 @@ def create_user(credentials: Credentials, role: Role, *, allow_primary: bool = F
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok"}
+    return {"status": "ok", "database": "postgres" if os.getenv("DATABASE_URL") else "sqlite"}
 
 
 @app.post("/api/auth/login", response_model=User)
@@ -498,10 +508,24 @@ def update_catalog_entry(kind: CatalogKind, entry_id: int, entry: CatalogInput):
         return write_catalog(connection, kind, entry, entry_id)
 
 
-@catalog.delete("/{kind}/{entry_id}", status_code=204, dependencies=[Depends(require_editor)])
-def delete_catalog_entry(kind: CatalogKind, entry_id: int):
+@catalog.delete("/{kind}/{entry_id}", status_code=204)
+def delete_catalog_entry(kind: CatalogKind, entry_id: int, editor: ManagedUser = Depends(require_editor)):
     with closing(connect()) as connection, connection:
         begin_write(connection)
+        if isinstance(connection, PostgresConnection):
+            if kind == "vehicle":
+                record = connection.execute("SELECT vehicle_id AS id FROM core.vehicle WHERE inventory_api_id = ?",
+                                            (entry_id,)).fetchone()
+            else:
+                record = connection.execute(
+                    "SELECT location_id AS id FROM core.location WHERE inventory_api_id = ? AND inventory_kind = ?",
+                    (entry_id, kind),
+                ).fetchone()
+            if not record:
+                raise HTTPException(404, "Cadastro não encontrado.")
+            archive_record(connection.connection, "core.vehicle" if kind == "vehicle" else "core.location",
+                           record["id"], editor.id)
+            return Response(status_code=204)
         try:
             cursor = connection.execute("DELETE FROM asset_catalog WHERE id = ? AND kind = ?", (entry_id, kind))
         except INTEGRITY_ERRORS as error:
@@ -515,7 +539,9 @@ def validate_assignment(connection: Connection, equipment: EquipmentInput, *, un
     if equipment.status == "ASSIGNED" and equipment.vehicle_id is None and not unchanged_legacy_assignment:
         raise HTTPException(422, "Selecione um veículo para alocar o equipamento.")
     if equipment.site_id is not None and not connection.execute(
-        "SELECT 1 FROM asset_catalog WHERE id = ? AND kind = 'site'", (equipment.site_id,)
+        "SELECT 1 FROM asset_catalog WHERE id = ? AND "
+        "(kind = 'site' OR (kind = 'location' AND ?))",
+        (equipment.site_id, isinstance(connection, PostgresConnection)),
     ).fetchone():
         raise HTTPException(422, "Sede não encontrada.")
     if equipment.vehicle_id is not None and not connection.execute(
@@ -552,30 +578,148 @@ def list_equipment():
         return [dict(row) for row in rows]
 
 
+@inventory.get("/hierarchy")
+def equipment_hierarchy():
+    with closing(connect()) as connection:
+        if not isinstance(connection, PostgresConnection):
+            return []
+        return [dict(row) for row in connection.execute("""
+            SELECT asset.inventory_api_id AS equipment_id, organization.organization_id,
+                   coalesce(organization.trade_name, organization.legal_name) AS organization_name,
+                   location.location_id, location.inventory_api_id AS location_api_id,
+                   CASE WHEN location.inventory_kind <> 'unassigned' THEN location.name END AS location_name,
+                   zone.location_zone_id AS zone_id, zone.name AS zone_name,
+                   vehicle.vehicle_id, vehicle.inventory_api_id AS vehicle_api_id,
+                   CASE WHEN vehicle.vehicle_id IS NOT NULL
+                        THEN coalesce(nullif(vehicle.inventory_name, ''), concat_ws(' ', vehicle.brand, vehicle.model))
+                   END AS vehicle_name
+            FROM core.equipment AS asset
+            JOIN core.organization AS organization ON organization.organization_id = asset.organization_id
+            LEFT JOIN core.vehicle AS vehicle ON vehicle.vehicle_id = asset.current_vehicle_id AND vehicle.deleted_at IS NULL
+            LEFT JOIN core.location AS location ON location.location_id = coalesce(
+                vehicle.current_location_id, vehicle.base_location_id, asset.current_location_id, asset.home_location_id
+            ) AND location.deleted_at IS NULL
+            LEFT JOIN core.location_zone AS zone ON zone.location_zone_id = CASE WHEN vehicle.vehicle_id IS NULL
+                THEN asset.inventory_zone_id ELSE vehicle.current_zone_id END
+                AND zone.location_id = location.location_id AND zone.deleted_at IS NULL
+            WHERE asset.deleted_at IS NULL
+        """)]
+
+
+@inventory.get("/form-options")
+def equipment_form_options():
+    with closing(connect()) as connection:
+        if not isinstance(connection, PostgresConnection):
+            return {"categories": [], "manufacturers": []}
+        return {
+            "categories": [row["name"] for row in connection.execute("""
+                SELECT DISTINCT name FROM core.equipment_category
+                WHERE deleted_at IS NULL AND is_active AND code <> 'INV-UNCLASSIFIED'
+            """)],
+            "manufacturers": [row["manufacturer"] for row in connection.execute("""
+                SELECT DISTINCT manufacturer FROM core.equipment_model
+                WHERE deleted_at IS NULL AND is_active AND manufacturer <> ''
+            """)],
+        }
+
+
+@inventory.get("/{equipment_id}/details")
+def equipment_details(equipment_id: int):
+    with closing(connect()) as connection:
+        if not isinstance(connection, PostgresConnection):
+            if not connection.execute("SELECT 1 FROM equipment WHERE id = ?", (equipment_id,)).fetchone():
+                raise HTTPException(404, "Equipamento não encontrado.")
+            return {}
+
+        row = connection.execute("""
+            SELECT coalesce(nullif(organization.trade_name, ''), organization.legal_name) AS organization,
+                   model.model_name, model.part_number, coalesce(tag.epc, binding.epc) AS epc,
+                   asset.serial_number, asset.description, asset.condition, asset.is_critical, asset.notes,
+                   supplier.name AS supplier
+            FROM core.equipment AS asset
+            JOIN core.organization AS organization ON organization.organization_id = asset.organization_id
+            JOIN core.equipment_model AS model ON model.equipment_model_id = asset.equipment_model_id
+            LEFT JOIN core.supplier AS supplier ON supplier.supplier_id = asset.supplier_id
+                AND supplier.organization_id = asset.organization_id AND supplier.deleted_at IS NULL
+            LEFT JOIN rfid.tag AS tag ON tag.tag_id = asset.current_tag_id
+                AND tag.organization_id = asset.organization_id AND tag.deleted_at IS NULL
+            LEFT JOIN LATERAL (
+                SELECT linked.epc
+                FROM rfid.tag_binding AS relation
+                JOIN rfid.tag AS linked ON linked.tag_id = relation.tag_id
+                WHERE relation.equipment_id = asset.equipment_id AND relation.is_current
+                    AND linked.organization_id = asset.organization_id AND linked.deleted_at IS NULL
+                ORDER BY relation.is_primary DESC, relation.bound_at DESC, relation.tag_binding_id DESC
+                LIMIT 1
+            ) AS binding ON tag.tag_id IS NULL
+            WHERE asset.inventory_api_id = ? AND asset.deleted_at IS NULL
+        """, (equipment_id,)).fetchone()
+        if row is None:
+            raise HTTPException(404, "Equipamento não encontrado.")
+        return dict(row)
+
+
 @inventory.post("", response_model=Equipment, status_code=201, dependencies=[Depends(require_editor)])
-def create_equipment(equipment: EquipmentInput):
+def create_equipment(equipment: EquipmentCreate):
     with closing(connect()) as connection, connection:
         begin_write(connection)
         return insert_equipment(connection, equipment)
 
 
-def insert_equipment(connection: Connection, equipment: EquipmentInput):
+def insert_equipment(connection: Connection, equipment: EquipmentCreate):
     validate_parent(connection, equipment.parent_id)
     validate_assignment(connection, equipment)
+    site_id = equipment.site_id
+    if isinstance(connection, PostgresConnection):
+        if equipment.organization_id is not None:
+            if not connection.execute(
+                "SELECT 1 FROM core.organization WHERE organization_id = ? AND deleted_at IS NULL",
+                (equipment.organization_id,),
+            ).fetchone():
+                raise HTTPException(422, "Selecione uma organização disponível.")
+            if site_id is None:
+                site = connection.execute("""
+                    SELECT inventory_api_id FROM core.location
+                    WHERE organization_id = ? AND inventory_kind = 'unassigned' AND deleted_at IS NULL
+                    ORDER BY location_id LIMIT 1
+                """, (equipment.organization_id,)).fetchone()
+                if site is None:
+                    site = connection.execute("""
+                        INSERT INTO core.location (organization_id, code, name, type, address_line, city, inventory_kind)
+                        VALUES (?, 'INV-UNASSIGNED', 'Sem localização', 'OTHER', '', '', 'unassigned')
+                        RETURNING inventory_api_id
+                    """, (equipment.organization_id,)).fetchone()
+                site_id = site["inventory_api_id"]
+            elif not connection.execute(
+                "SELECT 1 FROM core.location WHERE inventory_api_id = ? AND organization_id = ?",
+                (site_id, equipment.organization_id),
+            ).fetchone():
+                raise HTTPException(422, "A localização deve pertencer à organização selecionada.")
+        if equipment.zone_id is not None and not connection.execute("""
+            SELECT 1 FROM core.location_zone AS zone JOIN core.location AS location USING (location_id)
+            WHERE zone.location_zone_id = ? AND location.inventory_api_id = ? AND zone.deleted_at IS NULL
+        """, (equipment.zone_id, site_id)).fetchone():
+            raise HTTPException(422, "A zona deve pertencer à localização selecionada.")
+    elif equipment.organization_id is not None or equipment.zone_id is not None:
+        raise HTTPException(422, "Os vínculos com organização e zona exigem PostgreSQL.")
     try:
         cursor = connection.execute(
             "INSERT INTO equipment (asset_tag, name, location, status, parent_id, category, manufacturer, site_id, vehicle_id) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
             (equipment.asset_tag, equipment.name, equipment.location, equipment.status,
-             equipment.parent_id, equipment.category, equipment.manufacturer, equipment.site_id, equipment.vehicle_id),
+             equipment.parent_id, equipment.category, equipment.manufacturer, site_id, equipment.vehicle_id),
         )
     except INTEGRITY_ERRORS as error:
         raise HTTPException(409, "Código patrimonial já cadastrado.") from error
-    return Equipment(id=cursor.fetchone()["id"], **equipment.model_dump())
+    asset_id = cursor.fetchone()["id"]
+    if equipment.zone_id is not None:
+        connection.execute("UPDATE core.equipment SET inventory_zone_id = ? WHERE inventory_api_id = ?",
+                           (equipment.zone_id, asset_id))
+    return Equipment(id=asset_id, **equipment.model_dump(exclude={"organization_id", "zone_id"}))
 
 
 @inventory.post("/import", status_code=201, dependencies=[Depends(require_editor)])
-def import_equipment(rows: list[EquipmentInput] = Body(min_length=1, max_length=1000)):
+def import_equipment(rows: list[EquipmentCreate] = Body(min_length=1, max_length=1000)):
     return import_rows(rows, insert_equipment)
 
 
@@ -604,18 +748,41 @@ def update_equipment(equipment_id: int, equipment: EquipmentInput):
                  updated.category, updated.manufacturer, updated.site_id, updated.vehicle_id, equipment_id),
             )
         except INTEGRITY_ERRORS as error:
+            if getattr(getattr(error, "diag", None), "constraint_name", None) == MAINTENANCE_STATUS_CONSTRAINT:
+                raise HTTPException(409, MAINTENANCE_STATUS_MESSAGE) from error
             raise HTTPException(409, "Código patrimonial já cadastrado.") from error
         return updated
 
 
-@inventory.delete("/{equipment_id}", status_code=204, dependencies=[Depends(require_editor)])
-def delete_equipment(equipment_id: int):
+@inventory.delete("/{equipment_id}", status_code=204)
+def delete_equipment(equipment_id: int, editor: ManagedUser = Depends(require_editor)):
     with closing(connect()) as connection, connection:
         begin_write(connection)
-        cursor = connection.execute("DELETE FROM equipment WHERE id = ?", (equipment_id,))
-        if not cursor.rowcount:
-            raise HTTPException(404, "Equipamento não encontrado.")
+        remove_inventory_asset(connection, equipment_id, editor.id)
     return Response(status_code=204)
+
+
+@inventory.post("/remove", status_code=204)
+def remove_equipment_batch(
+    equipment_ids: list[Annotated[int, Field(gt=0)]] = Body(min_length=1, max_length=1000),
+    editor: ManagedUser = Depends(require_editor),
+):
+    with closing(connect()) as connection, connection:
+        begin_write(connection)
+        for equipment_id in sorted(set(equipment_ids)):
+            remove_inventory_asset(connection, equipment_id, editor.id)
+    return Response(status_code=204)
+
+
+def remove_inventory_asset(connection: Connection, equipment_id: int, user_id: int):
+    if isinstance(connection, PostgresConnection):
+        record = connection.execute("SELECT equipment_id FROM core.equipment WHERE inventory_api_id = ?",
+                                    (equipment_id,)).fetchone()
+        if not record:
+            raise HTTPException(404, "Equipamento não encontrado.")
+        archive_record(connection.connection, "core.equipment", record["equipment_id"], user_id)
+    elif not connection.execute("DELETE FROM equipment WHERE id = ?", (equipment_id,)).rowcount:
+        raise HTTPException(404, "Equipamento não encontrado.")
 
 
 app.include_router(inventory)

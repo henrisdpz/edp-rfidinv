@@ -3,8 +3,8 @@ import { Building2, MapPin, Truck } from 'lucide-react';
 import CsvTransfer from './csv-transfer.jsx';
 
 export const catalogTypes = {
-  location: { title: 'Localizações', singular: 'Localização', icon: MapPin },
-  site: { title: 'Sedes', singular: 'Sede', icon: Building2, parent: 'location' },
+  location: { title: 'Localizações principais', singular: 'Localização principal', icon: MapPin },
+  site: { title: 'Localizações vinculadas', singular: 'Localização', icon: Building2, parent: 'location' },
   vehicle: { title: 'Veículos', singular: 'Veículo', icon: Truck, parent: 'site' },
 };
 

@@ -49,7 +49,7 @@ const spreadsheetFormula = /^'*(?:\s*[=+@-]|[\t\r\n])/;
 
 export function encodeCsv(columns, rows, separator) {
   const encode = value => {
-    let text = String(value ?? '');
+    let text = value != null && typeof value === 'object' ? JSON.stringify(value) : String(value ?? '');
     if (typeof value === 'string' && spreadsheetFormula.test(text)) text = "'" + text;
     return text.includes(separator) || /["\r\n]/.test(text) ? '"' + text.replaceAll('"', '""') + '"' : text;
   };
@@ -94,6 +94,15 @@ export function validateCsv(parsed, fields) {
         if (['true', 'sim', '1'].includes(lower)) return [[name, true]];
         if (['false', 'não', 'nao', '0'].includes(lower)) return [[name, false]];
         fail('informe Sim ou Não em ' + name + '.');
+      }
+      if (field.type === 'json') {
+        try {
+          const object = JSON.parse(value);
+          if (object == null || typeof object !== 'object') fail('informe um objeto ou uma lista em ' + name + '.');
+          return [[name, object]];
+        } catch {
+          fail('informe um JSON válido em ' + name + '.');
+        }
       }
       return [[name, value]];
     }));
