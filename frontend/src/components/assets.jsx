@@ -18,6 +18,9 @@ export function AssetDetails({ item, parent, children, catalogById, details, det
         <div><dt>Localização</dt><dd>{site?.name || '—'}</dd></div>
         <div><dt>Veículo</dt><dd>{vehicle ? vehicle.name + ' · ' + vehicle.plate : '—'}</dd></div>
         <div><dt>Situação</dt><dd>{statuses[item.status]}</dd></div>
+        {item.status === 'IN_STOCK' && details && <div><dt>Tempo em estoque</dt>
+          <dd>{details.stock_days == null ? 'Sem data conhecida' : details.stock_days + (details.stock_days === 1 ? ' dia' : ' dias')}</dd>
+        </div>}
         <div><dt>Categoria</dt><dd>{item.category || 'Sem categoria'}</dd></div>
         <div><dt>Fabricante</dt><dd>{item.manufacturer || 'Sem fabricante'}</dd></div>
         <div><dt>Organização</dt><dd>{details?.organization || '—'}</dd></div>
@@ -29,9 +32,11 @@ export function AssetDetails({ item, parent, children, catalogById, details, det
         {details?.is_critical != null && <div><dt>Crítico</dt><dd>{details.is_critical ? 'Sim' : 'Não'}</dd></div>}
         {details?.supplier && <div><dt>Fornecedor</dt><dd>{details.supplier}</dd></div>}
       </dl>
-      {detailsUnavailable && <p role="status">Dados técnicos do cadastro indisponíveis nesta sessão.</p>}
+      {detailsUnavailable && <p role="status">Dados técnicos e vínculos indisponíveis nesta sessão.</p>}
       {details?.description && <section><h3>Descrição</h3><p>{details.description}</p></section>}
       {details?.notes && <section><h3>Observações</h3><p>{details.notes}</p></section>}
+      {!details && !detailsUnavailable && <p role="status">Carregando vínculos…</p>}
+      {details && <>
       <section>
         <h3>Ativo pai</h3>
         {parent ? <AssetName item={parent} onOpen={onOpen} /> : <p>Nível principal</p>}
@@ -42,6 +47,7 @@ export function AssetDetails({ item, parent, children, catalogById, details, det
           <AssetName item={child} onOpen={onOpen} /><small>{child.asset_tag}</small>
         </li>)}</ul> : <p>Nenhum ativo filho.</p>}
       </section>
+      </>}
       {onEdit && <button className="primary with-icon" onClick={() => onEdit(item)}><Pencil aria-hidden="true" />Editar ativo</button>}
     </div>
   );

@@ -10,6 +10,7 @@ from psycopg.types.json import Jsonb
 
 from .postgres import MAINTENANCE_STATUS_CONSTRAINT, MAINTENANCE_STATUS_MESSAGE, PostgresConnection, begin_write
 from .schema_fields import EDITABLE_TABLES, FOREIGN_KEYS, SOURCE, TABLE_DEFINITIONS, fields_for
+from .stock import capture, check_status
 from .structure_archive import REMOVABLE_TABLES, active_record_filter, archive_record, audit_record
 
 
@@ -199,8 +200,10 @@ def check_relationships(db, table, values, record_id):
 def build_router(connect, require_admin):
     router = APIRouter(prefix="/api/schema", dependencies=[Depends(require_admin)])
 
+    stock_tables = {"core.equipment", "core.vehicle", "core.equipment_model", "ops.maintenance_order", "core.location"}
+
     @contextmanager
-    def database(write=False):
+    def database(write=False, actor=None):
         with closing(connect()) as connection:
             if not isinstance(connection, PostgresConnection):
                 raise HTTPException(503, "Os registros do init.sql exigem PostgreSQL.")
@@ -209,6 +212,8 @@ def build_router(connect, require_admin):
                     if write:
                         begin_write(connection)
                     yield connection.connection
+                    if actor:
+                        capture(connection, actor)
                 except Error as error:
                     if failure := write_error(error):
                         raise failure from error
@@ -228,7 +233,7 @@ def build_router(connect, require_admin):
         with database() as db:
             records = db.execute(statement, (q.strip(), limit + 1, offset)).fetchall()
         return {"columns": columns, "rows": records[:limit], "has_more": len(records) > limit,
-                "fields": fields_for(table), "can_remove": table in REMOVABLE_TABLES}
+                "fields": fields_for(table), "can_remove": table in REMOVABLE_TABLES and table != "core.equipment"}
 
     @router.get("/{table}/options")
     def reference_options(table: str, q: str = Query(default="", max_length=120),
@@ -267,7 +272,7 @@ def build_router(connect, require_admin):
             raise HTTPException(405, "Tabela disponível somente para consulta.")
         identity = sql.Identifier(columns[0])
         values = validate_values(table, values, creating=record_id is None)
-        with (database(write=True) if connection is None else nullcontext(connection)) as db:
+        with (database(write=True, actor=administrator.username if table in stock_tables else None) if connection is None else nullcontext(connection)) as db:
             if "timezone" in values and not db.execute(
                 "SELECT 1 FROM pg_timezone_names WHERE name = %s", (values["timezone"],),
             ).fetchone():
@@ -282,6 +287,11 @@ def build_router(connect, require_admin):
                     raise HTTPException(404, "Registro não encontrado.")
                 if "organization_id" in values and values["organization_id"] != current.get("organization_id"):
                     raise HTTPException(422, "A organização do registro é fixa após o cadastro.")
+            if table == "core.equipment":
+                before = current["status"] if current else None
+                check_status(before, values.get("status", before))
+                if any(values.get(k) != (current or {}).get(k) for k in ("disposed_on", "disposal_reason") if k in values):
+                    raise HTTPException(409, "Solicite a baixa na tabela de equipamentos.")
             for field, value in values.items():
                 reference = FOREIGN_KEYS.get((table, field))
                 if value is None or not reference or reference[0] not in REMOVABLE_TABLES:
@@ -320,7 +330,7 @@ def build_router(connect, require_admin):
     @router.post("/{table}/import", status_code=201)
     def import_records(table: str, rows: list[dict] = Body(min_length=1, max_length=1000),
                        administrator=Depends(require_admin)):
-        with database(write=True) as db:
+        with database(write=True, actor=administrator.username if table in stock_tables else None) as db:
             for line, values in enumerate(rows, start=2):
                 try:
                     save(table, values, administrator, connection=db)
@@ -339,7 +349,9 @@ def build_router(connect, require_admin):
     @router.delete("/{table}/{record_id}", status_code=204)
     def remove_record(table: str, record_id: int, administrator=Depends(require_admin)):
         get_table(table)
-        with database(write=True) as db:
+        if table == "core.equipment":
+            raise HTTPException(409, "Solicite a baixa na tabela de equipamentos.")
+        with database(write=True, actor=administrator.username if table in stock_tables else None) as db:
             archive_record(db, table, record_id, administrator.id)
         return Response(status_code=204)
 

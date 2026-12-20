@@ -9,19 +9,29 @@ from dotenv import load_dotenv
 from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict
 from psycopg.rows import dict_row
+from psycopg_pool import ConnectionPool
 
 APP_DIR = Path(__file__).resolve().parent
 load_dotenv(APP_DIR.parents[1] / ".env")
 WRITE_LOCK = 51970463
 
 
+def create_pool(url: str) -> ConnectionPool:
+    return ConnectionPool(
+        url, min_size=0, max_size=8, timeout=10, max_idle=120, open=False,
+        kwargs={"row_factory": dict_row, "connect_timeout": 10, "prepare_threshold": None},
+        check=ConnectionPool.check_connection,
+    )
+
+
 class PostgresConnection:
-    def __init__(self, url: str):
-        self.connection = psycopg.connect(url, row_factory=dict_row, connect_timeout=10)
+    def __init__(self, pool: ConnectionPool):
+        self.pool = pool
+        self.connection = pool.getconn()
         try:
             self.connection.execute("SET LOCAL search_path TO inventory_app, pg_catalog")
         except Exception:
-            self.connection.close()
+            self.close()
             raise
 
     def execute(self, query, params=None):
@@ -30,14 +40,20 @@ class PostgresConnection:
         return self.connection.execute(query.replace("?", "%s"), params)
 
     def __enter__(self):
-        self.connection.__enter__()
         return self
 
-    def __exit__(self, *args):
-        return self.connection.__exit__(*args)
+    def __exit__(self, exception_type, *_):
+        if exception_type is None:
+            self.connection.commit()
+        else:
+            self.connection.rollback()
 
     def close(self):
-        self.connection.close()
+        try:
+            if not self.connection.closed:
+                self.connection.rollback()
+        finally:
+            self.pool.putconn(self.connection)
 
 
 Connection = sqlite3.Connection | PostgresConnection
@@ -46,9 +62,11 @@ MAINTENANCE_STATUS_CONSTRAINT = "ck_equipment_status_managed_by_maintenance"
 MAINTENANCE_STATUS_MESSAGE = "Conclua ou cancele as ordens em execução antes de alterar a situação do equipamento."
 
 
-def begin_write(connection: Connection):
+def begin_write(connection: Connection, *, accounts=False):
     if isinstance(connection, PostgresConnection):
-        connection.execute("SELECT pg_advisory_xact_lock(?)", (WRITE_LOCK,))
+        # Migrations take the exclusive lock. Account and inventory writes can overlap.
+        connection.execute("SELECT pg_advisory_xact_lock_shared(?)", (WRITE_LOCK,))
+        connection.execute("SELECT pg_advisory_xact_lock(?)", (WRITE_LOCK + (1 if accounts else 2),))
     else:
         connection.execute("BEGIN IMMEDIATE")
 
@@ -96,7 +114,7 @@ def import_sqlite(connection: psycopg.Connection, source: Path):
 def migrate(url: str, source: Path | None):
     host = conninfo_to_dict(url).get("host", "")
     if "-pooler" in host:
-        raise ValueError("Use o endpoint direto em NEON_DIRECT_URL para as migrações.")
+        raise ValueError("Configure DATABASE_DIRECT_URL com a conexão direta para as migrações.")
     with psycopg.connect(url, connect_timeout=20) as connection:
         connection.execute("SELECT pg_advisory_xact_lock(%s)", (WRITE_LOCK,))
         connection.execute("CREATE SCHEMA IF NOT EXISTS inventory_app")
@@ -120,7 +138,8 @@ def migrate(url: str, source: Path | None):
             ).fetchone():
                 raise RuntimeError("A importação inicial do SQLite deve ocorrer junto com a primeira migração para core.")
             import_sqlite(connection, source)
-        for filename in ("core_inventory.sql", "maintenance_status.sql", "equipment_zone.sql"):
+        for filename in ("core_inventory.sql", "maintenance_status.sql", "equipment_zone.sql",
+                         "stock.sql", "stock_tables.sql", "stock_last.sql"):
             if not connection.execute(
                 "SELECT 1 FROM schema_migration WHERE name = %s", (filename,)
             ).fetchone():
@@ -130,11 +149,27 @@ def migrate(url: str, source: Path | None):
     print("Esquema PostgreSQL atualizado.")
 
 
+def migration_url() -> str | None:
+    # A retained Neon variable must never redirect a local deployment to the cloud.
+    url = os.getenv("DATABASE_URL")
+    if os.getenv("DATABASE_DIRECT_URL"):
+        return os.environ["DATABASE_DIRECT_URL"]
+    if not url:
+        return os.getenv("NEON_DIRECT_URL")
+    host = conninfo_to_dict(url).get("host", "")
+    if host.endswith(".neon.tech") and "-pooler" in host:
+        direct = os.getenv("NEON_DIRECT_URL")
+        if direct and conninfo_to_dict(direct).get("host") == host.replace("-pooler.", "."):
+            return direct
+        return None
+    return url
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Aplica o esquema do inventário no PostgreSQL.")
     parser.add_argument("--import-sqlite", type=Path, metavar="ARQUIVO")
     args = parser.parse_args()
-    direct_url = os.getenv("NEON_DIRECT_URL")
+    direct_url = migration_url()
     if not direct_url:
-        parser.error("Configure NEON_DIRECT_URL no .env da raiz.")
+        parser.error("Configure DATABASE_URL ou DATABASE_DIRECT_URL no .env da raiz.")
     migrate(direct_url, args.import_sqlite)

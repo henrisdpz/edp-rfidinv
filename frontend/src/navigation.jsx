@@ -13,6 +13,7 @@ const statusIcons = { IN_STOCK: Archive, ASSIGNED: PackageCheck, IN_TRANSIT: Map
   LOANED: Box, QUARANTINE: ShieldCheck, LOST: TriangleAlert, DISCARDED: Archive };
 const schemaIcons = { core: Database, ops: ClipboardList, rfid: Radio, audit: ShieldCheck };
 export const dashboardNavigation = { label: 'Dashboard', group: 'Visão geral', icon: LayoutDashboard, namespace: 'dashboard' };
+export const stockNavigation = { label: 'Estoque', group: 'Inventário', icon: PackageCheck, namespace: 'stock' };
 export const geolocationNavigation = { label: 'Geolocalização', group: 'Inventário', icon: MapPinned, namespace: 'geolocation' };
 export const structureTabs = [
   { namespace: 'core', table: 'core.organization', label: 'Organizações', icon: Database },
@@ -43,6 +44,7 @@ export const auditNavigation = operationalTabs.find(item => item.namespace === '
 export const masterDataTabs = operationalTabs.filter(item => item.group === 'Configurações');
 export const navigation = [
   dashboardNavigation,
+  stockNavigation,
   geolocationNavigation,
   { label: 'Todos os equipamentos', group: 'Inventário', icon: Boxes },
   { label: 'Hierarquia', group: 'Inventário', icon: ListTree, view: 'tree' },
@@ -111,7 +113,7 @@ export function NavigationSearch({ onSelect, isAdmin, postgres, settingsStructur
         }} />
       <ul id="navigation-results" className="navigation-results" hidden={!expanded}>
         {results.length ? results.map(({ icon: Icon, ...item }) => (
-          <li key={item.table ?? item.group + ':' + item.label}>
+          <li key={(item.table ?? item.group) + ':' + item.label}>
             <button type="button" onClick={() => select(item)}>
               <Icon aria-hidden="true" /> <span>{item.label}<small>{item.group}</small></span>
               <ChevronRight aria-hidden="true" />

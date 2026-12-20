@@ -117,12 +117,13 @@ function currentCoordinates() {
   });
 }
 
-export default function GeolocationPage({ api, equipment, canEdit }) {
+export default function GeolocationPage({ api, canEdit }) {
   const [data, setData] = useState(initialResults);
   const [query, setQuery] = useState('');
   const [appliedQuery, setAppliedQuery] = useState('');
   const [focus, setFocus] = useState(null);
   const [history, setHistory] = useState(null);
+  const [assetOptions, setAssetOptions] = useState([]);
   const [selectedAsset, setSelectedAsset] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -130,6 +131,9 @@ export default function GeolocationPage({ api, equipment, canEdit }) {
 
   async function refresh(term, centerResult = false) {
     const response = await api('/geolocation/search?q=' + encodeURIComponent(term));
+    if (!term) setAssetOptions(response.assets.map(asset => ({
+      value: asset.equipment_id, label: asset.asset_tag + ' · ' + asset.name,
+    })));
     setData(response);
     setAppliedQuery(term);
     if (centerResult) {
@@ -263,7 +267,7 @@ export default function GeolocationPage({ api, equipment, canEdit }) {
             <h2>Registrar leitura</h2>
             <div className="reference-field"><span>Ativo</span>
               <SearchSelect label="Ativo" value={selectedAsset} disabled={busy} onChange={setSelectedAsset}
-                options={(equipment ?? []).map(asset => ({ value: asset.id, label: asset.asset_tag + ' · ' + asset.name }))} />
+                options={assetOptions} />
             </div>
             <div className="actions">
               <button type="button" className="primary" disabled={busy || !selectedAsset} onClick={() => record(false)}>Usar localização cadastrada</button>

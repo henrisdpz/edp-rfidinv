@@ -1,0 +1,42 @@
+/* EDP Brand Guidelines, pp. 42–45, and the supplied digital UI palettes. */
+:root {
+  --edp-font: "FT Base", Arial, sans-serif;
+
+  --edp-marine: #212E3E;
+  --edp-marine-mid: #424D5B;
+  --edp-marine-light: #646D78;
+  --edp-spruce: #143F47;
+  --edp-seaweed: #225E66;
+  --edp-seaweed-light: #91AFB3;
+  --edp-electric: #28FF52;
+  --edp-electric-light: #D4FFDD;
+  --edp-cobalt: #263CC8;
+  --edp-cobalt-mid: #4759D0;
+  --edp-cobalt-light: #A8B1E9;
+  --edp-ice: #0CD3F8;
+  --edp-violet: #6D32FF;
+  --edp-violet-light: #C5ADFF;
+
+  --edp-white: #FFFFFF;
+  --edp-neutral-100: #F1F4F4;
+  --edp-neutral-200: #E6EBEC;
+  --edp-neutral-300: #D7DFE0;
+  --edp-neutral-400: #BECACC;
+  --edp-slate: #7C9599;
+  --edp-neutral-800: #455558;
+  --edp-red: #E32C2C;
+  --edp-red-light: #EDD5D3;
+  --edp-yellow: #F7D200;
+  --edp-yellow-light: #FFF1BE;
+
+  --ink: var(--edp-marine);
+  --muted: var(--edp-neutral-800);
+  --sidebar: var(--edp-marine);
+  --surface: var(--edp-white);
+  --input: var(--edp-neutral-100);
+  --line: var(--edp-neutral-300);
+  --accent: var(--edp-cobalt);
+  --selected: var(--edp-neutral-200);
+  --action-green: var(--edp-seaweed);
+  --action-hover: var(--edp-spruce);
+}

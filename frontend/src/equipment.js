@@ -31,11 +31,42 @@ export function ancestorIds(item, equipmentById) {
   return ancestors;
 }
 
-export function fieldOptions(equipment, field) {
-  const options = new Map();
-  for (const item of equipment ?? []) {
-    const key = searchKey(item[field]);
-    if (key) options.set(key, item[field]);
+// Build the child index once instead of walking every candidate's ancestors.
+export function parentOptions(items, editing) {
+  if (editing == null) return items;
+  const children = new Map();
+  for (const item of items) {
+    if (item.parent_id == null) continue;
+    if (!children.has(item.parent_id)) children.set(item.parent_id, []);
+    children.get(item.parent_id).push(item.id);
   }
-  return Array.from(options, ([key, label]) => ({ key, label })).sort((a, b) => a.label.localeCompare(b.label, 'pt-BR'));
+  const excluded = new Set([editing]);
+  for (const id of excluded) {
+    for (const child of children.get(id) ?? []) excluded.add(child);
+  }
+  return items.filter(item => !excluded.has(item.id));
+}
+
+export function groupedOptions(groups = []) {
+  const labels = new Map();
+  for (const { label, n } of groups) {
+    const key = searchKey(label);
+    if (key) labels.set(key, { key, label, count: (labels.get(key)?.count ?? 0) + n });
+  }
+  return [...labels.values()].sort((a, b) => a.label.localeCompare(b.label, 'pt-BR'));
+}
+
+export function linkOptions(summary, catalog) {
+  const options = { parent: new Map(), vehicle: new Map(), location: new Map() };
+  if (!summary) return options;
+  for (const { ref, label } of summary.parent) options.parent.set(String(ref), label);
+  for (const { ref } of summary.vehicle) {
+    const vehicle = catalog.get(ref);
+    if (vehicle) options.vehicle.set(String(ref), [vehicle.plate, vehicle.name].filter(Boolean).join(' · '));
+  }
+  for (const { ref, label } of summary.location) {
+    if (ref != null) options.location.set(String(ref), catalog.get(ref)?.name || 'Sem localização');
+    else if (label) options.location.set('text:' + searchKey(label), label);
+  }
+  return options;
 }

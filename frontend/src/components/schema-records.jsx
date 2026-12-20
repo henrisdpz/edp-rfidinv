@@ -271,7 +271,10 @@ export default function SchemaRecords({ identifier, api, sideEditor, onChange })
     const result = await api(path + '/import', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(rows),
     });
-    const page = await api(path + '?q=' + encodeURIComponent(query) + '&offset=' + offset).catch(() => null);
+    const page = await api(path + '?q=' + encodeURIComponent(query) + '&offset=' + offset).catch(failure => {
+      setError('Importação concluída. Falha ao atualizar a lista. ' + failure.message);
+      return null;
+    });
     if (page) setData(page);
     onChange?.();
     return result;
@@ -315,7 +318,7 @@ export default function SchemaRecords({ identifier, api, sideEditor, onChange })
               {columns.map(column => <td key={column}>{display(choiceLabel(column, row[column]))}</td>)}
               {hasActions && <td><div className="actions">
                 <button onClick={() => { setNotice(''); setEditing(row); }}>Editar</button>
-                {data.can_remove && <button type="button" className="remove" disabled={removing}
+                {data.can_remove && identifier !== 'core.equipment' && <button type="button" className="remove" disabled={removing}
                   onClick={() => remove(row)}>Remover</button>}
               </div></td>}
             </tr>)}</tbody>

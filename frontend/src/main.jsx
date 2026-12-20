@@ -3,9 +3,6 @@ import { createRoot } from 'react-dom/client';
 import { apiRequest } from './api.js';
 import { EdpLogo } from './components/edp-logo.jsx';
 import { Inventory } from './pages/inventory.jsx';
-import '@fontsource/mulish/latin-400.css';
-import '@fontsource/mulish/latin-600.css';
-import '@fontsource/mulish/latin-700.css';
 import './styles.css';
 
 function AuthForm({ onLogin }) {

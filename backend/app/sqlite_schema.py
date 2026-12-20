@@ -1,3 +1,4 @@
+from pathlib import Path
 from sqlite3 import Connection
 
 
@@ -95,3 +96,11 @@ def initialize_schema(connection: Connection, primary_admin: str) -> None:
             expires_at INTEGER NOT NULL
         )
     """)
+
+    if not connection.execute("SELECT 1 FROM sqlite_master WHERE name = 'stock_event'").fetchone():
+        for script in ("stock_sqlite.sql", "stock_tables.sql"):
+            ddl = Path(__file__).with_name(script).read_text(encoding="utf-8")
+            ddl = ddl.replace("inventory_app.", "").replace("bigint GENERATED ALWAYS AS IDENTITY", "INTEGER")
+            for statement in ddl.split(";"):
+                if statement.strip():
+                    connection.execute(statement)

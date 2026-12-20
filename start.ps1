@@ -40,7 +40,7 @@ try {
         & python.exe -m venv .venv
         if ($LASTEXITCODE -ne 0) { throw 'Falha ao criar o ambiente virtual Python.' }
     }
-    $installed = & $python -c "from importlib.util import find_spec; print(all(find_spec(package) for package in ('fastapi', 'uvicorn', 'psycopg', 'dotenv')))"
+    $installed = & $python -c "from importlib.util import find_spec; print(all(find_spec(package) for package in ('fastapi', 'uvicorn', 'psycopg', 'psycopg_pool', 'dotenv')))"
     if ($LASTEXITCODE -ne 0 -or $installed -ne 'True') {
         & $python -m pip install -r requirements.txt
         if ($LASTEXITCODE -ne 0) { throw 'Falha ao instalar as dependencias Python.' }

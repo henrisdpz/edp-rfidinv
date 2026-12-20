@@ -32,7 +32,10 @@ export function CatalogPage({ kind, entries, onChange, api, canEdit }) {
     const result = await api(path + '/import', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(rows),
     });
-    const refreshed = await api('/catalog').catch(() => null);
+    const refreshed = await api('/catalog').catch(failure => {
+      setError('Importação concluída. Falha ao atualizar a lista. ' + failure.message);
+      return null;
+    });
     if (refreshed) onChange(refreshed);
     return result;
   }

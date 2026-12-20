@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import binascii
 import hashlib
@@ -6,14 +7,12 @@ import os
 import secrets
 import sqlite3
 import time
-import unicodedata
-from contextlib import asynccontextmanager, closing
+from contextlib import asynccontextmanager, closing, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Annotated
 
-from fastapi import APIRouter, Body, Cookie, Depends, FastAPI, HTTPException, Query, Response
-from pydantic import Field
+import psycopg
+from fastapi import APIRouter, Body, Cookie, Depends, FastAPI, HTTPException, Request, Response
 
 from .models import (
     AvatarChange, CatalogEntry, CatalogInput, CatalogKind, Coordinates, Credentials,
@@ -22,10 +21,13 @@ from .models import (
 )
 from .postgres import (
     INTEGRITY_ERRORS, MAINTENANCE_STATUS_CONSTRAINT, MAINTENANCE_STATUS_MESSAGE,
-    Connection, PostgresConnection, begin_write,
+    Connection, PostgresConnection, begin_write, create_pool,
 )
+from .queries import normalize_search
+from .reads import build_read_router
 from .schema_records import build_router
 from .sqlite_schema import initialize_schema
+from .stock import build_stock_router, capture, check_status
 from .structure_archive import archive_record
 
 DATABASE = Path(__file__).with_name("inventory.sqlite3")
@@ -35,21 +37,25 @@ PRIMARY_ADMIN = "e714313"
 
 
 def connect() -> Connection:
-    if url := os.getenv("DATABASE_URL"):
-        return PostgresConnection(url)
+    if os.getenv("DATABASE_URL"):
+        return PostgresConnection(app.state.pool)
     connection = sqlite3.connect(DATABASE)
     connection.row_factory = sqlite3.Row
+    connection.create_function("search_key", 1, normalize_search, deterministic=True)
     connection.execute("PRAGMA foreign_keys = ON")
     return connection
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    if os.getenv("DATABASE_URL"):
-        with closing(connect()) as connection, connection:
-            if not connection.execute("SELECT 1 FROM schema_migration WHERE name = 'core_inventory.sql'").fetchone():
-                raise RuntimeError("Execute python -m backend.app.postgres antes de iniciar o FastAPI.")
-        yield
+    app.state.stock_change = asyncio.Event()
+    if url := os.getenv("DATABASE_URL"):
+        with create_pool(url) as pool:
+            app.state.pool = pool
+            with closing(connect()) as connection, connection:
+                if not connection.execute("SELECT 1 FROM schema_migration WHERE name = 'stock_last.sql'").fetchone():
+                    raise RuntimeError("Execute python -m backend.app.postgres antes de iniciar o FastAPI.")
+            yield
         return
     with closing(connect()) as connection, connection:
         begin_write(connection)
@@ -60,6 +66,19 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Inventário de equipamentos", lifespan=lifespan)
 
 
+@app.middleware("http")
+async def server_timing(request: Request, call_next):
+    started = time.perf_counter()
+    response = await call_next(request)
+    if (request.method in {"POST", "PUT", "DELETE", "PATCH"} and response.status_code < 300
+            and request.url.path.startswith(("/api/equipment", "/api/stock", "/api/schema", "/api/catalog"))):
+        # Publish only after the route has committed its transaction.
+        app.state.stock_change.set()
+        app.state.stock_change = asyncio.Event()
+    response.headers["Server-Timing"] = f"app;dur={(time.perf_counter() - started) * 1000:.1f}"
+    return response
+
+
 def password_hash(password: str, salt: bytes) -> bytes:
     return hashlib.scrypt(password.encode(), salt=salt, n=65536, r=8, p=2, maxmem=128 * 1024 * 1024)
 
@@ -68,17 +87,28 @@ def token_hash(token: str) -> bytes:
     return hashlib.sha256(token.encode()).digest()
 
 
+@contextmanager
+def authenticated_read(session: str | None, *, profile=False):
+    if not session:
+        raise HTTPException(401, "Entre para acessar o inventário.")
+    with closing(connect()) as connection:
+        fields = "users.id, username, role, avatar" if profile else "users.id"
+        row = connection.execute(
+            f"SELECT {fields} FROM sessions JOIN users ON users.id = sessions.user_id "
+            "WHERE token_hash = ? AND expires_at > ?",
+            (token_hash(session), int(time.time())),
+        ).fetchone()
+        if not row:
+            raise HTTPException(401, "Entre para acessar o inventário.")
+        yield connection, row
+
+
 def current_user(inventory_session: str | None = Cookie(default=None)) -> ManagedUser:
-    if inventory_session:
-        with closing(connect()) as connection:
-            row = connection.execute(
-                "SELECT users.id, username, role, avatar FROM sessions JOIN users ON users.id = sessions.user_id "
-                "WHERE token_hash = ? AND expires_at > ?",
-                (token_hash(inventory_session), int(time.time())),
-            ).fetchone()
-        if row:
-            return ManagedUser(**dict(row), protected=row["username"].lower() == PRIMARY_ADMIN)
-    raise HTTPException(401, "Entre para acessar o inventário.")
+    with authenticated_read(inventory_session, profile=True) as (_, row):
+        return ManagedUser(**dict(row), protected=row["username"].lower() == PRIMARY_ADMIN)
+
+
+app.include_router(build_read_router(authenticated_read))
 
 
 def require_admin(user: ManagedUser = Depends(current_user)) -> ManagedUser:
@@ -112,6 +142,11 @@ def create_user(credentials: Credentials, role: Role, *, allow_primary: bool = F
 
 @app.get("/api/health")
 def health():
+    try:
+        with closing(connect()) as connection:
+            connection.execute("SELECT 1").fetchone()
+    except (psycopg.Error, sqlite3.Error) as error:
+        raise HTTPException(503, "Banco de dados indisponível.") from error
     return {"status": "ok", "database": "postgres" if os.getenv("DATABASE_URL") else "sqlite"}
 
 
@@ -129,7 +164,7 @@ def login(
         digest = password_hash(credentials.password, row["salt"] if row else bytes(16))
         if row is None or not hmac.compare_digest(digest, row["password_hash"]):
             raise HTTPException(401, "Usuário ou senha inválidos.")
-        begin_write(connection)
+        begin_write(connection, accounts=True)
         row = connection.execute(
             "SELECT id, role, avatar FROM users WHERE id = ? AND password_hash = ?",
             (row["id"], digest),
@@ -229,7 +264,7 @@ def manageable_user(connection: Connection, user_id: int, administrator: Managed
 @admin.put("/{user_id}/role", response_model=ManagedUser)
 def update_role(user_id: int, data: UserRole, administrator: ManagedUser = Depends(require_admin)):
     with closing(connect()) as connection, connection:
-        begin_write(connection)
+        begin_write(connection, accounts=True)
         username = manageable_user(connection, user_id, administrator)
         connection.execute("UPDATE users SET role = ? WHERE id = ?", (data.role, user_id))
         return ManagedUser(id=user_id, username=username, role=data.role)
@@ -238,7 +273,7 @@ def update_role(user_id: int, data: UserRole, administrator: ManagedUser = Depen
 @admin.delete("/{user_id}", status_code=204)
 def remove_user(user_id: int, administrator: ManagedUser = Depends(require_admin)):
     with closing(connect()) as connection, connection:
-        begin_write(connection)
+        begin_write(connection, accounts=True)
         manageable_user(connection, user_id, administrator)
         connection.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
         connection.execute("DELETE FROM users WHERE id = ?", (user_id,))
@@ -260,12 +295,6 @@ def logout(inventory_session: str | None = Cookie(default=None)):
 
 inventory = APIRouter(prefix="/api/equipment", dependencies=[Depends(current_user)])
 catalog = APIRouter(prefix="/api/catalog", dependencies=[Depends(current_user)])
-
-
-@catalog.get("", response_model=list[CatalogEntry])
-def list_catalog():
-    with closing(connect()) as connection:
-        return [dict(row) for row in connection.execute("SELECT * FROM asset_catalog ORDER BY lower(name), id")]
 
 
 def write_catalog(connection: Connection, kind: CatalogKind, entry: CatalogInput, entry_id: int | None = None):
@@ -316,14 +345,28 @@ def create_catalog_entry(kind: CatalogKind, entry: CatalogInput):
         return write_catalog(connection, kind, entry)
 
 
-def import_rows(rows, write):
+def import_rows(rows, write, batch=None, *, actor=None):
     with closing(connect()) as connection, connection:
         begin_write(connection)
+        if batch:
+            connection.execute("SAVEPOINT csv_batch")
+            try:
+                batch(connection, rows)
+            except INTEGRITY_ERRORS:
+                # Replay only failed batches to preserve line-specific validation errors.
+                connection.execute("ROLLBACK TO SAVEPOINT csv_batch")
+            else:
+                connection.execute("RELEASE SAVEPOINT csv_batch")
+                if actor:
+                    capture(connection, actor)
+                return {"count": len(rows)}
         for line, row in enumerate(rows, start=2):
             try:
                 write(connection, row)
             except HTTPException as error:
                 raise HTTPException(error.status_code, f"Linha {line}: {error.detail}") from error
+        if actor:
+            capture(connection, actor)
     return {"count": len(rows)}
 
 
@@ -333,10 +376,12 @@ def import_catalog(kind: CatalogKind, rows: list[CatalogInput] = Body(min_length
 
 
 @catalog.put("/{kind}/{entry_id}", response_model=CatalogEntry, dependencies=[Depends(require_editor)])
-def update_catalog_entry(kind: CatalogKind, entry_id: int, entry: CatalogInput):
+def update_catalog_entry(kind: CatalogKind, entry_id: int, entry: CatalogInput, editor=Depends(require_editor)):
     with closing(connect()) as connection, connection:
         begin_write(connection)
-        return write_catalog(connection, kind, entry, entry_id)
+        result = write_catalog(connection, kind, entry, entry_id)
+        capture(connection, editor.username)
+        return result
 
 
 @catalog.delete("/{kind}/{entry_id}", status_code=204)
@@ -399,105 +444,37 @@ def validate_parent(connection: Connection, parent_id: int | None, equipment_id:
         raise HTTPException(422, "O ativo pai não pode ser o próprio ativo nem um de seus descendentes.")
 
 
-@inventory.get("", response_model=list[Equipment])
-def list_equipment():
-    with closing(connect()) as connection:
-        rows = connection.execute(
-            "SELECT id, asset_tag, name, location, status, parent_id, category, manufacturer, site_id, vehicle_id "
-            "FROM equipment ORDER BY id DESC"
-        )
-        return [dict(row) for row in rows]
-
-
-@inventory.get("/hierarchy")
-def equipment_hierarchy():
-    with closing(connect()) as connection:
-        if not isinstance(connection, PostgresConnection):
-            return []
-        return [dict(row) for row in connection.execute("""
-            SELECT asset.inventory_api_id AS equipment_id, organization.organization_id,
-                   coalesce(organization.trade_name, organization.legal_name) AS organization_name,
-                   location.location_id, location.inventory_api_id AS location_api_id,
-                   CASE WHEN location.inventory_kind <> 'unassigned' THEN location.name END AS location_name,
-                   zone.location_zone_id AS zone_id, zone.name AS zone_name,
-                   vehicle.vehicle_id, vehicle.inventory_api_id AS vehicle_api_id,
-                   CASE WHEN vehicle.vehicle_id IS NOT NULL
-                        THEN coalesce(nullif(vehicle.inventory_name, ''), concat_ws(' ', vehicle.brand, vehicle.model))
-                   END AS vehicle_name
-            FROM core.equipment AS asset
-            JOIN core.organization AS organization ON organization.organization_id = asset.organization_id
-            LEFT JOIN core.vehicle AS vehicle ON vehicle.vehicle_id = asset.current_vehicle_id AND vehicle.deleted_at IS NULL
-            LEFT JOIN core.location AS location ON location.location_id = coalesce(
-                vehicle.current_location_id, vehicle.base_location_id, asset.current_location_id, asset.home_location_id
-            ) AND location.deleted_at IS NULL
-            LEFT JOIN core.location_zone AS zone ON zone.location_zone_id = CASE WHEN vehicle.vehicle_id IS NULL
-                THEN asset.inventory_zone_id ELSE vehicle.current_zone_id END
-                AND zone.location_id = location.location_id AND zone.deleted_at IS NULL
-            WHERE asset.deleted_at IS NULL
-        """)]
-
-
-@inventory.get("/form-options")
-def equipment_form_options():
-    with closing(connect()) as connection:
-        if not isinstance(connection, PostgresConnection):
-            return {"categories": [], "manufacturers": []}
-        return {
-            "categories": [row["name"] for row in connection.execute("""
-                SELECT DISTINCT name FROM core.equipment_category
-                WHERE deleted_at IS NULL AND is_active AND code <> 'INV-UNCLASSIFIED'
-            """)],
-            "manufacturers": [row["manufacturer"] for row in connection.execute("""
-                SELECT DISTINCT manufacturer FROM core.equipment_model
-                WHERE deleted_at IS NULL AND is_active AND manufacturer <> ''
-            """)],
-        }
-
-
-@inventory.get("/{equipment_id}/details")
-def equipment_details(equipment_id: int):
-    with closing(connect()) as connection:
-        if not isinstance(connection, PostgresConnection):
-            if not connection.execute("SELECT 1 FROM equipment WHERE id = ?", (equipment_id,)).fetchone():
-                raise HTTPException(404, "Equipamento não encontrado.")
-            return {}
-
-        row = connection.execute("""
-            SELECT coalesce(nullif(organization.trade_name, ''), organization.legal_name) AS organization,
-                   model.model_name, model.part_number, coalesce(tag.epc, binding.epc) AS epc,
-                   asset.serial_number, asset.description, asset.condition, asset.is_critical, asset.notes,
-                   supplier.name AS supplier
-            FROM core.equipment AS asset
-            JOIN core.organization AS organization ON organization.organization_id = asset.organization_id
-            JOIN core.equipment_model AS model ON model.equipment_model_id = asset.equipment_model_id
-            LEFT JOIN core.supplier AS supplier ON supplier.supplier_id = asset.supplier_id
-                AND supplier.organization_id = asset.organization_id AND supplier.deleted_at IS NULL
-            LEFT JOIN rfid.tag AS tag ON tag.tag_id = asset.current_tag_id
-                AND tag.organization_id = asset.organization_id AND tag.deleted_at IS NULL
-            LEFT JOIN LATERAL (
-                SELECT linked.epc
-                FROM rfid.tag_binding AS relation
-                JOIN rfid.tag AS linked ON linked.tag_id = relation.tag_id
-                WHERE relation.equipment_id = asset.equipment_id AND relation.is_current
-                    AND linked.organization_id = asset.organization_id AND linked.deleted_at IS NULL
-                ORDER BY relation.is_primary DESC, relation.bound_at DESC, relation.tag_binding_id DESC
-                LIMIT 1
-            ) AS binding ON tag.tag_id IS NULL
-            WHERE asset.inventory_api_id = ? AND asset.deleted_at IS NULL
-        """, (equipment_id,)).fetchone()
-        if row is None:
-            raise HTTPException(404, "Equipamento não encontrado.")
-        return dict(row)
-
-
 @inventory.post("", response_model=Equipment, status_code=201, dependencies=[Depends(require_editor)])
-def create_equipment(equipment: EquipmentCreate):
+def create_equipment(equipment: EquipmentCreate, editor: ManagedUser = Depends(require_editor)):
     with closing(connect()) as connection, connection:
         begin_write(connection)
-        return insert_equipment(connection, equipment)
+        item = insert_equipment(connection, equipment)
+        capture(connection, editor.username)
+        return item
+
+
+INSERT_EQUIPMENT = (
+    "INSERT INTO equipment (asset_tag, name, location, status, parent_id, category, manufacturer, site_id, vehicle_id) "
+    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+)
+
+
+def equipment_values(item, site_id):
+    return (item.asset_tag, item.name, item.location, item.status, item.parent_id,
+            item.category, item.manufacturer, site_id, item.vehicle_id)
+
+
+def insert_simple_batch(connection, rows):
+    values = [equipment_values(row, None) for row in rows]
+    if isinstance(connection, PostgresConnection):
+        with connection.connection.cursor() as cursor:
+            cursor.executemany(INSERT_EQUIPMENT.replace("?", "%s"), values)
+    else:
+        connection.executemany(INSERT_EQUIPMENT, values)
 
 
 def insert_equipment(connection: Connection, equipment: EquipmentCreate):
+    check_status(None, equipment.status)
     validate_parent(connection, equipment.parent_id)
     validate_assignment(connection, equipment)
     site_id = equipment.site_id
@@ -534,12 +511,7 @@ def insert_equipment(connection: Connection, equipment: EquipmentCreate):
     elif equipment.organization_id is not None or equipment.zone_id is not None:
         raise HTTPException(422, "Os vínculos com organização e zona exigem PostgreSQL.")
     try:
-        cursor = connection.execute(
-            "INSERT INTO equipment (asset_tag, name, location, status, parent_id, category, manufacturer, site_id, vehicle_id) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
-            (equipment.asset_tag, equipment.name, equipment.location, equipment.status,
-             equipment.parent_id, equipment.category, equipment.manufacturer, site_id, equipment.vehicle_id),
-        )
+        cursor = connection.execute(INSERT_EQUIPMENT + " RETURNING id", equipment_values(equipment, site_id))
     except INTEGRITY_ERRORS as error:
         raise HTTPException(409, "Código patrimonial já cadastrado.") from error
     asset_id = cursor.fetchone()["id"]
@@ -550,12 +522,17 @@ def insert_equipment(connection: Connection, equipment: EquipmentCreate):
 
 
 @inventory.post("/import", status_code=201, dependencies=[Depends(require_editor)])
-def import_equipment(rows: list[EquipmentCreate] = Body(min_length=1, max_length=1000)):
-    return import_rows(rows, insert_equipment)
+def import_equipment(rows: list[EquipmentCreate] = Body(min_length=1, max_length=1000),
+                     editor: ManagedUser = Depends(require_editor)):
+    # Linked rows require ordered validation, including parents created earlier in this file.
+    simple = all(row.status not in ("ASSIGNED", "LOST", "DISCARDED") and not any((
+        row.parent_id, row.site_id, row.vehicle_id, row.organization_id, row.zone_id,
+    )) for row in rows)
+    return import_rows(rows, insert_equipment, insert_simple_batch if simple else None, actor=editor.username)
 
 
 @inventory.put("/{equipment_id}", response_model=Equipment, dependencies=[Depends(require_editor)])
-def update_equipment(equipment_id: int, equipment: EquipmentInput):
+def update_equipment(equipment_id: int, equipment: EquipmentInput, editor: ManagedUser = Depends(require_editor)):
     with closing(connect()) as connection, connection:
         begin_write(connection)
         current = connection.execute(
@@ -567,6 +544,7 @@ def update_equipment(equipment_id: int, equipment: EquipmentInput):
             **dict(current),
             **equipment.model_dump(exclude_unset=True),
         })
+        check_status(current["status"], updated.status)
         validate_parent(connection, updated.parent_id, equipment_id)
         validate_assignment(connection, updated, unchanged_legacy_assignment=(
             current["status"] == "ASSIGNED" and current["vehicle_id"] is None
@@ -582,27 +560,18 @@ def update_equipment(equipment_id: int, equipment: EquipmentInput):
             if getattr(getattr(error, "diag", None), "constraint_name", None) == MAINTENANCE_STATUS_CONSTRAINT:
                 raise HTTPException(409, MAINTENANCE_STATUS_MESSAGE) from error
             raise HTTPException(409, "Código patrimonial já cadastrado.") from error
+        capture(connection, editor.username)
         return updated
 
 
-@inventory.delete("/{equipment_id}", status_code=204)
-def delete_equipment(equipment_id: int, editor: ManagedUser = Depends(require_editor)):
-    with closing(connect()) as connection, connection:
-        begin_write(connection)
-        remove_inventory_asset(connection, equipment_id, editor.id)
-    return Response(status_code=204)
+@inventory.delete("/{equipment_id}")
+def request_single_write_off(equipment_id: int, editor: ManagedUser = Depends(require_editor)):
+    return require_write_off(editor)
 
 
-@inventory.post("/remove", status_code=204)
-def remove_equipment_batch(
-    equipment_ids: list[Annotated[int, Field(gt=0)]] = Body(min_length=1, max_length=1000),
-    editor: ManagedUser = Depends(require_editor),
-):
-    with closing(connect()) as connection, connection:
-        begin_write(connection)
-        for equipment_id in sorted(set(equipment_ids)):
-            remove_inventory_asset(connection, equipment_id, editor.id)
-    return Response(status_code=204)
+@inventory.post("/remove")
+def require_write_off(editor: ManagedUser = Depends(require_editor)):
+    raise HTTPException(409, "Solicite a baixa na tabela de equipamentos.")
 
 
 def remove_inventory_asset(connection: Connection, equipment_id: int, user_id: int):
@@ -616,57 +585,12 @@ def remove_inventory_asset(connection: Connection, equipment_id: int, user_id: i
         raise HTTPException(404, "Equipamento não encontrado.")
 
 
+app.include_router(build_stock_router(connect, current_user, require_editor, require_admin, remove_inventory_asset))
 app.include_router(inventory)
 app.include_router(catalog)
 
 
 geolocation = APIRouter(prefix="/api/geolocation", dependencies=[Depends(current_user)])
-
-
-def normalize_search(value: str) -> str:
-    return "".join(char for char in unicodedata.normalize("NFD", value.casefold()) if not unicodedata.combining(char))
-
-
-@geolocation.get("/search")
-def search_positions(q: str = Query(default="", max_length=120)):
-    term = normalize_search(q.strip())
-    with closing(connect()) as connection, connection:
-        assets = connection.execute("""
-            SELECT latest.*, site.name AS site_name, area.name AS location_name
-            FROM equipment_latest_position AS latest
-            LEFT JOIN asset_catalog AS site ON site.id = latest.site_id
-            LEFT JOIN asset_catalog AS area ON area.id = site.parent_id
-            ORDER BY lower(latest.name), latest.equipment_id
-        """)
-        sites = connection.execute("""
-            SELECT site.id, site.name, coalesce(area.name, '') AS location_name,
-                   COALESCE(site.latitude, area.latitude) AS latitude,
-                   COALESCE(site.longitude, area.longitude) AS longitude,
-                   CASE WHEN site.latitude IS NOT NULL THEN 'site'
-                        WHEN area.latitude IS NOT NULL THEN 'location' END AS source
-            FROM asset_catalog AS site
-            LEFT JOIN asset_catalog AS area ON area.id = site.parent_id
-            WHERE site.kind = 'site'
-            ORDER BY lower(site.name), site.id
-        """)
-        return {
-            "assets": [dict(row) for row in assets if term in normalize_search(" ".join(
-                row[key] or "" for key in ("asset_tag", "name", "place", "site_name", "location_name")
-            ))],
-            "sites": [dict(row) for row in sites if term in normalize_search(
-                row["name"] + " " + row["location_name"]
-            )],
-        }
-
-
-@geolocation.get("/assets/{equipment_id}/history")
-def position_history(equipment_id: int):
-    with closing(connect()) as connection:
-        if not connection.execute("SELECT 1 FROM equipment WHERE id = ?", (equipment_id,)).fetchone():
-            raise HTTPException(404, "Ativo não encontrado.")
-        return [dict(row) for row in connection.execute("""
-            SELECT * FROM equipment_position WHERE equipment_id = ? ORDER BY read_at DESC, id DESC
-        """, (equipment_id,))]
 
 
 @geolocation.post("/assets/{equipment_id}/readings", status_code=201, dependencies=[Depends(require_editor)])
