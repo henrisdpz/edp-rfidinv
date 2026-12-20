@@ -4,6 +4,7 @@ import { apiRequest } from './api.js';
 import { EdpLogo } from './components/edp-logo.jsx';
 import { Inventory } from './pages/inventory.jsx';
 import './styles.css';
+import './smarttrack.css';
 
 function AuthForm({ onLogin }) {
   const [username, setUsername] = useState('');
@@ -31,7 +32,7 @@ function AuthForm({ onLogin }) {
 
   return (
     <main className="auth">
-      <header><EdpLogo /><h1>Acesse sua conta</h1></header>
+      <header><EdpLogo /><h1>SmartTrack</h1><p>Acesse sua conta</p></header>
       <section className="panel">
         {error && <p className="error" role="alert">{error}</p>}
         <form onSubmit={submit}>

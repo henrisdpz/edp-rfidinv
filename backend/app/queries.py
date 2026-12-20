@@ -49,9 +49,9 @@ def equipment_page(connection, *, q, status, category, manufacturer, parent, loc
     joins = ""
     if q.strip():
         joins = """
-            LEFT JOIN asset_catalog site ON site.id = e.site_id
-            LEFT JOIN asset_catalog area ON area.id = site.parent_id
-            LEFT JOIN asset_catalog vehicle ON vehicle.id = e.vehicle_id
+            LEFT JOIN asset_catalog site ON site.id = e.site_id AND site.kind <> 'vehicle'
+            LEFT JOIN asset_catalog area ON area.id = site.parent_id AND area.kind <> 'vehicle'
+            LEFT JOIN asset_catalog vehicle ON vehicle.id = e.vehicle_id AND vehicle.kind = 'vehicle'
         """
         fields = ("e.name", "e.asset_tag", "e.location", "site.name", "area.name", "vehicle.name", "vehicle.plate")
         conditions.append("(" + " OR ".join(contains(connection, field) for field in fields) + ")")

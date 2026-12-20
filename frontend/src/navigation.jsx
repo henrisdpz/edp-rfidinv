@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Archive, Bell, Box, Boxes, ChevronRight, ClipboardList, Database, LayoutDashboard, ListTree,
   MapPinned, PackageCheck, Radio, Search, Settings, ShieldCheck, Table2, TriangleAlert, UserRound,
@@ -87,6 +87,18 @@ export function NavigationSearch({ onSelect, isAdmin, postgres, settingsStructur
     ...(isAdmin && postgres ? [rfidNavigation, ...operationalTabs.filter(item => item !== auditNavigation)] : [])];
   const results = options.filter(item => searchKey([item.label, item.group, item.namespace].join(' ')).includes(term));
   const expanded = active && Boolean(term);
+  useEffect(() => {
+    function focusSearch(event) {
+      if (event.key !== '/' || event.altKey || event.ctrlKey || event.metaKey ||
+          event.target.closest?.('input, textarea, select, [contenteditable], [role="textbox"]') ||
+          document.querySelector('dialog[open], [aria-modal="true"]')) return;
+      event.preventDefault();
+      input.current.focus();
+      input.current.select();
+    }
+    window.addEventListener('keydown', focusSearch);
+    return () => window.removeEventListener('keydown', focusSearch);
+  }, []);
 
   function select(item) {
     onSelect(item);
@@ -105,7 +117,8 @@ export function NavigationSearch({ onSelect, isAdmin, postgres, settingsStructur
         }
       }}>
       <Search aria-hidden="true" className="navigation-search-icon" />
-      <input ref={input} type="search" aria-label="Buscar abas de navegação" placeholder="Buscar abas de navegação"
+      <kbd aria-hidden="true">/</kbd>
+      <input ref={input} type="search" aria-label="Buscar no menu" placeholder="Buscar no menu" aria-keyshortcuts="/"
         aria-controls="navigation-results" value={query} onFocus={() => setActive(true)}
         onChange={event => { setQuery(event.target.value); setActive(true); }}
         onKeyDown={event => {

@@ -1,10 +1,10 @@
-# Inventário de equipamentos
+# SmartTrack | Inventário de equipamentos
 
 Aplicação local com FastAPI e React para cadastrar, buscar, editar e controlar o estoque de equipamentos. Cada equipamento tem um código patrimonial único, nome, local e situação.
 
 ## Executar localmente
 
-Instale Python 3.10 ou superior e Node.js 22 ou superior. Na raiz do projeto, execute no PowerShell:
+Instale Python 3.10 ou superior e Node.js 22 ou superior. Configure o Neon conforme a seção abaixo. Na raiz do projeto, execute no PowerShell:
 
 ```powershell
 .\start.ps1
@@ -25,19 +25,11 @@ Em **Configurações → Estrutura**, cadastre as localizações e zonas da orga
 
 Em **Geolocalização**, procure por nome, patrimônio ou localização e selecione um resultado para centralizar o mapa. Operadores e administradores podem registrar uma leitura com as coordenadas da localização, da localização superior ou do GPS. Cadastre latitude e longitude em **Configurações → Estrutura → Localizações**. O histórico conserva as coordenadas e a origem de cada leitura. Pontos com sete dias ou mais são sinalizados. A posição do ativo aparece após a primeira leitura.
 
-## Piloto com PostgreSQL local
+## Banco de testes no Neon
 
-O piloto pode usar PostgreSQL sem conta no Neon. O teste de instalação usa PostgreSQL 17 com UTF-8 e as extensões `pgcrypto` e `btree_gist`. Prepare um banco vazio e uma conta com permissão para criar os esquemas e extensões. Se o banco for administrado pela infraestrutura, ela pode instalar as extensões previamente.
+O SmartTrack usa o PostgreSQL do Neon. A API e o frontend rodam na máquina local. Configure apenas o arquivo `.env` na raiz, seguindo o modelo `.env.example`. Use a conexão pooled em `DATABASE_URL` e a conexão direta do mesmo banco em `DATABASE_DIRECT_URL`. A variável anterior `NEON_DIRECT_URL` também é aceita para a conexão direta. Mantenha as credenciais fora do frontend e do Git.
 
-Na raiz do projeto, configure o `.env` com a URI do servidor do piloto. Exemplo com valores fictícios para um banco na mesma máquina da API
-
-```dotenv
-DATABASE_URL=postgresql://usuario:senha@127.0.0.1:5432/edp_rfidinv
-DATABASE_DIRECT_URL=
-NEON_DIRECT_URL=
-```
-
-Para uma instalação nova, execute na raiz
+Em uma instalação nova, execute na raiz
 
 ```powershell
 python -m venv .venv
@@ -47,19 +39,11 @@ python -m venv .venv
 .\start.ps1
 ```
 
-O comando de provisionamento `python -m backend.app` cria a primeira conta administrativa e só é necessário no banco novo. Confira se `/api/health` informa `postgres`. Um banco vazio começa sem o conteúdo do Neon. Para preservar saldos, histórico e aprovações já existentes, planeje uma transferência PostgreSQL completa antes da mudança de ambiente.
+O comando de provisionamento `python -m backend.app` cria a primeira conta administrativa e só é necessário no banco novo. Confira se `/api/health` informa `postgres`. Para atualizar o esquema de um banco já configurado, execute apenas `python -m backend.app.postgres` com o ambiente virtual ativo.
 
-## PostgreSQL no Neon
+O comando aplica `backend/app/init.sql` e as migrações. No PostgreSQL, a API usa as chaves de `core`. Em equipamentos, `id` e `parent_id` apontam para `equipment_id`, `site_id` usa `location_id` e `vehicle_id` usa o próprio `vehicle_id`. No catálogo, identifique cada registro pelo par `(kind, id)`, pois uma localização e um veículo podem ter o mesmo número.
 
-No ambiente Neon, use a URI pooled em `DATABASE_URL` e a conexão direta do mesmo banco em `DATABASE_DIRECT_URL`. A variável anterior `NEON_DIRECT_URL` continua aceita para o endpoint correspondente. Em PostgreSQL local, basta `DATABASE_URL`. Nunca inclua credenciais no frontend.
-
-Depois de instalar as dependências, aplique o esquema em um banco novo ou atualize o esquema existente:
-
-```powershell
-.\.venv\Scripts\python.exe -m backend.app.postgres
-```
-
-O comando aplica `backend/app/init.sql` e as migrações. No PostgreSQL, o inventário principal grava ativos em `core.equipment`, localizações e sedes em `core.location` e veículos em `core.vehicle`. As views em `inventory_app` preservam os identificadores da API e a relação entre ativos pais e filhos. As leituras mantêm seus identificadores, horários, coordenadas e origem, com vínculo direto ao ativo em `core`.
+Para atualizar uma instalação anterior, pare a API, faça backup e execute a migração acima antes de reiniciar. A migração `core_ids.sql` converte a hierarquia, as leituras, as movimentações, as solicitações e os parâmetros de estoque em uma transação. Depois, recarregue as abas abertas e exporte novamente os CSVs com vínculos. IDs antigos em arquivos e integrações externas podem apontar para outro cadastro.
 
 Se a origem ainda for SQLite, encerre o servidor local e, na primeira migração de um banco Neon novo, execute o comando de importação em lugar do comando acima:
 
@@ -68,7 +52,7 @@ Se a origem ainda for SQLite, encerre o servidor local e, na primeira migração
 .\start.ps1
 ```
 
-A importação preserva usuários, senhas, ativos, vínculos de cadastro e leituras. Entre novamente após a troca de banco. O arquivo SQLite original serve como cópia local. Sem `DATABASE_URL`, a aplicação usa `backend/app/inventory.sqlite3`.
+A importação preserva usuários, senhas, ativos, vínculos de cadastro e leituras. Entre novamente após a troca de banco. O arquivo SQLite original serve como cópia local. Sem uma conexão Neon válida, a API interrompe a inicialização.
 
 Use **Inventário** para os ativos e suas posições e **Operações** para ordens de manutenção e alertas. **Configurações** reúne os cadastros, **RFID** e **Referência do banco**. O cadastro RFID é manual. **Auditoria** fica abaixo de **Configurações** no menu lateral e recebe os lançamentos da tela de registros.
 
@@ -114,18 +98,6 @@ A paleta de cores da interface fica em `frontend/src/brand.css`. O frontend segu
 
 O componente `EdpLogo` usa o arquivo Master RGB Light POS no login, sobre branco, e SmallUse Dark no cabeçalho, sobre Marine Blue. As alturas são 54 px e 26 px, respectivamente. Mantenha uma área livre de pelo menos uma altura da espiral ao redor da marca, sem recortes ou filtros.
 
-## Arquivos sem uso identificado
-
-A revisão dos pontos de entrada, importações e scripts do repositório encontrou dois candidatos. Ambos foram mantidos porque podem ter uso externo.
-
-| Arquivo | Evidência |
-| --- | --- |
-| `backend/app/db.py` | Nenhum módulo da aplicação importa esse arquivo. Ele define uma conexão alternativa com variáveis `PG*`. A API e as migrações usam `postgres.py`. |
-| `backend/app/.env.example` | Contém o modelo de configuração para `db.py`. A inicialização documentada usa o `.env.example` da raiz. |
-
-O arquivo `backend/app/inventory.sqlite3` pode conter dados locais e é usado quando não há `DATABASE_URL`. As pastas `.venv/`, `frontend/node_modules/`, `frontend/dist/` e `__pycache__/` contêm dependências ou arquivos gerados.
-
-
 ## Desempenho e operação
 
 - O Dashboard usa `GET /api/equipment/summary`. A tabela consulta `GET /api/equipment/page` com filtros e páginas de 50 ativos (máximo de 100 por requisição). A seleção em lote vale para a página visível. A exportação CSV continua incluindo todo o inventário.
@@ -144,4 +116,4 @@ Na raiz do projeto, com as dependências instaladas, execute os comandos abaixo.
 npm.cmd --prefix frontend run build
 ```
 
-Para incluir o teste de PostgreSQL local, defina `$env:TEST_PG_BIN` com o caminho da pasta `bin` do PostgreSQL antes de executar os testes. Ele cria um cluster temporário apenas em loopback, usa credenciais aleatórias e encerra a instância ao final.
+Para testar também o PostgreSQL no Neon, defina `$env:TEST_NEON = "1"` antes do comando de testes. Cada teste de integração cria um banco vazio com nome aleatório no endpoint configurado, confirma o isolamento e remove esse banco ao final. A conta precisa de permissão para criar bancos. Os testes de integração usam a conexão direta.

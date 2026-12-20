@@ -139,7 +139,7 @@ def migrate(url: str, source: Path | None):
                 raise RuntimeError("A importação inicial do SQLite deve ocorrer junto com a primeira migração para core.")
             import_sqlite(connection, source)
         for filename in ("core_inventory.sql", "maintenance_status.sql", "equipment_zone.sql",
-                         "stock.sql", "stock_tables.sql", "stock_last.sql"):
+                         "stock.sql", "stock_tables.sql", "stock_last.sql", "core_ids.sql"):
             if not connection.execute(
                 "SELECT 1 FROM schema_migration WHERE name = %s", (filename,)
             ).fetchone():
@@ -149,27 +149,27 @@ def migrate(url: str, source: Path | None):
     print("Esquema PostgreSQL atualizado.")
 
 
-def migration_url() -> str | None:
-    # A retained Neon variable must never redirect a local deployment to the cloud.
+def neon_url() -> str:
     url = os.getenv("DATABASE_URL")
-    if os.getenv("DATABASE_DIRECT_URL"):
-        return os.environ["DATABASE_DIRECT_URL"]
-    if not url:
-        return os.getenv("NEON_DIRECT_URL")
-    host = conninfo_to_dict(url).get("host", "")
-    if host.endswith(".neon.tech") and "-pooler" in host:
-        direct = os.getenv("NEON_DIRECT_URL")
-        if direct and conninfo_to_dict(direct).get("host") == host.replace("-pooler.", "."):
-            return direct
-        return None
+    config = conninfo_to_dict(url) if url else {}
+    host = config.get("host", "")
+    if not host.endswith(".neon.tech") or "," in host or not config.get("dbname"):
+        raise RuntimeError("Configure DATABASE_URL com a conexão do banco de testes Neon no .env da raiz.")
     return url
+
+
+def migration_url() -> str:
+    url = neon_url()
+    app = conninfo_to_dict(url)
+    direct = os.getenv("DATABASE_DIRECT_URL") or os.getenv("NEON_DIRECT_URL") or url
+    target = conninfo_to_dict(direct)
+    if target.get("host") != app["host"].replace("-pooler.", ".") or target.get("dbname") != app["dbname"]:
+        raise RuntimeError("Configure DATABASE_DIRECT_URL com a conexão direta do mesmo banco Neon.")
+    return direct
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Aplica o esquema do inventário no PostgreSQL.")
     parser.add_argument("--import-sqlite", type=Path, metavar="ARQUIVO")
     args = parser.parse_args()
-    direct_url = migration_url()
-    if not direct_url:
-        parser.error("Configure DATABASE_URL ou DATABASE_DIRECT_URL no .env da raiz.")
-    migrate(direct_url, args.import_sqlite)
+    migrate(migration_url(), args.import_sqlite)

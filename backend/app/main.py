@@ -3,7 +3,6 @@ import base64
 import binascii
 import hashlib
 import hmac
-import os
 import secrets
 import sqlite3
 import time
@@ -21,7 +20,7 @@ from .models import (
 )
 from .postgres import (
     INTEGRITY_ERRORS, MAINTENANCE_STATUS_CONSTRAINT, MAINTENANCE_STATUS_MESSAGE,
-    Connection, PostgresConnection, begin_write, create_pool,
+    Connection, PostgresConnection, begin_write, create_pool, neon_url,
 )
 from .queries import normalize_search
 from .reads import build_read_router
@@ -30,14 +29,15 @@ from .sqlite_schema import initialize_schema
 from .stock import build_stock_router, capture, check_status
 from .structure_archive import archive_record
 
-DATABASE = Path(__file__).with_name("inventory.sqlite3")
+# Only isolated unit tests supply a temporary SQLite path.
+DATABASE: Path | None = None
 SESSION_COOKIE = "inventory_session"
 SESSION_SECONDS = 8 * 60 * 60
 PRIMARY_ADMIN = "e714313"
 
 
 def connect() -> Connection:
-    if os.getenv("DATABASE_URL"):
+    if DATABASE is None:
         return PostgresConnection(app.state.pool)
     connection = sqlite3.connect(DATABASE)
     connection.row_factory = sqlite3.Row
@@ -49,11 +49,11 @@ def connect() -> Connection:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     app.state.stock_change = asyncio.Event()
-    if url := os.getenv("DATABASE_URL"):
-        with create_pool(url) as pool:
+    if DATABASE is None:
+        with create_pool(neon_url()) as pool:
             app.state.pool = pool
             with closing(connect()) as connection, connection:
-                if not connection.execute("SELECT 1 FROM schema_migration WHERE name = 'stock_last.sql'").fetchone():
+                if not connection.execute("SELECT 1 FROM schema_migration WHERE name = 'core_ids.sql'").fetchone():
                     raise RuntimeError("Execute python -m backend.app.postgres antes de iniciar o FastAPI.")
             yield
         return
@@ -147,7 +147,7 @@ def health():
             connection.execute("SELECT 1").fetchone()
     except (psycopg.Error, sqlite3.Error) as error:
         raise HTTPException(503, "Banco de dados indisponível.") from error
-    return {"status": "ok", "database": "postgres" if os.getenv("DATABASE_URL") else "sqlite"}
+    return {"status": "ok", "database": "postgres" if DATABASE is None else "sqlite"}
 
 
 @app.post("/api/auth/login", response_model=User)
@@ -335,7 +335,7 @@ def write_catalog(connection: Connection, kind: CatalogKind, entry: CatalogInput
                 raise HTTPException(404, "Cadastro não encontrado.")
     except INTEGRITY_ERRORS as error:
         raise HTTPException(409, "Confira a placa, a organização e os vínculos deste cadastro.") from error
-    return dict(connection.execute("SELECT * FROM asset_catalog WHERE id = ?", (entry_id,)).fetchone())
+    return dict(connection.execute("SELECT * FROM asset_catalog WHERE id = ? AND kind = ?", (entry_id, kind)).fetchone())
 
 
 @catalog.post("/{kind}", response_model=CatalogEntry, status_code=201, dependencies=[Depends(require_editor)])
@@ -389,18 +389,12 @@ def delete_catalog_entry(kind: CatalogKind, entry_id: int, editor: ManagedUser =
     with closing(connect()) as connection, connection:
         begin_write(connection)
         if isinstance(connection, PostgresConnection):
-            if kind == "vehicle":
-                record = connection.execute("SELECT vehicle_id AS id FROM core.vehicle WHERE inventory_api_id = ?",
-                                            (entry_id,)).fetchone()
-            else:
-                record = connection.execute(
-                    "SELECT location_id AS id FROM core.location WHERE inventory_api_id = ? AND inventory_kind = ?",
-                    (entry_id, kind),
-                ).fetchone()
-            if not record:
+            if kind != "vehicle" and not connection.execute(
+                "SELECT 1 FROM core.location WHERE location_id = ? AND inventory_kind = ?", (entry_id, kind)
+            ).fetchone():
                 raise HTTPException(404, "Cadastro não encontrado.")
             archive_record(connection.connection, "core.vehicle" if kind == "vehicle" else "core.location",
-                           record["id"], editor.id)
+                           entry_id, editor.id)
             return Response(status_code=204)
         try:
             cursor = connection.execute("DELETE FROM asset_catalog WHERE id = ? AND kind = ?", (entry_id, kind))
@@ -487,7 +481,7 @@ def insert_equipment(connection: Connection, equipment: EquipmentCreate):
                 raise HTTPException(422, "Selecione uma organização disponível.")
             if site_id is None:
                 site = connection.execute("""
-                    SELECT inventory_api_id FROM core.location
+                    SELECT location_id FROM core.location
                     WHERE organization_id = ? AND inventory_kind = 'unassigned' AND deleted_at IS NULL
                     ORDER BY location_id LIMIT 1
                 """, (equipment.organization_id,)).fetchone()
@@ -495,17 +489,17 @@ def insert_equipment(connection: Connection, equipment: EquipmentCreate):
                     site = connection.execute("""
                         INSERT INTO core.location (organization_id, code, name, type, address_line, city, inventory_kind)
                         VALUES (?, 'INV-UNASSIGNED', 'Sem localização', 'OTHER', '', '', 'unassigned')
-                        RETURNING inventory_api_id
+                        RETURNING location_id
                     """, (equipment.organization_id,)).fetchone()
-                site_id = site["inventory_api_id"]
+                site_id = site["location_id"]
             elif not connection.execute(
-                "SELECT 1 FROM core.location WHERE inventory_api_id = ? AND organization_id = ?",
+                "SELECT 1 FROM core.location WHERE location_id = ? AND organization_id = ?",
                 (site_id, equipment.organization_id),
             ).fetchone():
                 raise HTTPException(422, "A localização deve pertencer à organização selecionada.")
         if equipment.zone_id is not None and not connection.execute("""
             SELECT 1 FROM core.location_zone AS zone JOIN core.location AS location USING (location_id)
-            WHERE zone.location_zone_id = ? AND location.inventory_api_id = ? AND zone.deleted_at IS NULL
+            WHERE zone.location_zone_id = ? AND location.location_id = ? AND zone.deleted_at IS NULL
         """, (equipment.zone_id, site_id)).fetchone():
             raise HTTPException(422, "A zona deve pertencer à localização selecionada.")
     elif equipment.organization_id is not None or equipment.zone_id is not None:
@@ -516,7 +510,7 @@ def insert_equipment(connection: Connection, equipment: EquipmentCreate):
         raise HTTPException(409, "Código patrimonial já cadastrado.") from error
     asset_id = cursor.fetchone()["id"]
     if equipment.zone_id is not None:
-        connection.execute("UPDATE core.equipment SET inventory_zone_id = ? WHERE inventory_api_id = ?",
+        connection.execute("UPDATE core.equipment SET inventory_zone_id = ? WHERE equipment_id = ?",
                            (equipment.zone_id, asset_id))
     return Equipment(id=asset_id, **equipment.model_dump(exclude={"organization_id", "zone_id"}))
 
@@ -576,11 +570,7 @@ def require_write_off(editor: ManagedUser = Depends(require_editor)):
 
 def remove_inventory_asset(connection: Connection, equipment_id: int, user_id: int):
     if isinstance(connection, PostgresConnection):
-        record = connection.execute("SELECT equipment_id FROM core.equipment WHERE inventory_api_id = ?",
-                                    (equipment_id,)).fetchone()
-        if not record:
-            raise HTTPException(404, "Equipamento não encontrado.")
-        archive_record(connection.connection, "core.equipment", record["equipment_id"], user_id)
+        archive_record(connection.connection, "core.equipment", equipment_id, user_id)
     elif not connection.execute("DELETE FROM equipment WHERE id = ?", (equipment_id,)).rowcount:
         raise HTTPException(404, "Equipamento não encontrado.")
 
@@ -602,8 +592,8 @@ def record_position(equipment_id: int, coordinates: Coordinates):
                    site.latitude AS site_latitude, site.longitude AS site_longitude,
                    area.latitude AS area_latitude, area.longitude AS area_longitude
             FROM equipment
-            LEFT JOIN asset_catalog AS site ON equipment.site_id = site.id
-            LEFT JOIN asset_catalog AS area ON area.id = site.parent_id
+            LEFT JOIN asset_catalog AS site ON equipment.site_id = site.id AND site.kind <> 'vehicle'
+            LEFT JOIN asset_catalog AS area ON area.id = site.parent_id AND area.kind <> 'vehicle'
             WHERE equipment.id = ?
         """, (equipment_id,)).fetchone()
         if asset is None:

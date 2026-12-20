@@ -18,7 +18,7 @@ export function CatalogPage({ kind, entries, onChange, api, canEdit }) {
   const [error, setError] = useState('');
   const parents = entries.filter(entry => entry.kind === type.parent);
   const items = entries.filter(entry => entry.kind === kind);
-  const byId = new Map(entries.map(entry => [entry.id, entry]));
+  const byId = new Map(parents.map(entry => [entry.id, entry]));
   const path = '/catalog/' + kind;
   const csvFields = [
     { name: 'id', readOnly: true },
@@ -63,7 +63,7 @@ export function CatalogPage({ kind, entries, onChange, api, canEdit }) {
         body: JSON.stringify({ name: form.name, plate: form.plate,
           parent_id: form.parent_id ? Number(form.parent_id) : null, ...coordinates }),
       });
-      onChange(previous => [...previous.filter(entry => entry.id !== item.id), item]
+      onChange(previous => [...previous.filter(entry => entry.kind !== kind || entry.id !== item.id), item]
         .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')));
       reset();
     } catch (failure) {
@@ -79,7 +79,7 @@ export function CatalogPage({ kind, entries, onChange, api, canEdit }) {
     setError('');
     try {
       await api(path + '/' + item.id, { method: 'DELETE' });
-      onChange(previous => previous.filter(entry => entry.id !== item.id));
+      onChange(previous => previous.filter(entry => entry.kind !== kind || entry.id !== item.id));
       if (editing === item.id) reset();
     } catch (failure) {
       setError(failure.message);

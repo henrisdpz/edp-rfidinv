@@ -7,14 +7,14 @@ export function AssetName({ item, onOpen }) {
 }
 
 export function AssetDetails({ item, parent, children, catalogById, details, detailsUnavailable, onOpen, onEdit }) {
-  const site = catalogById.get(item.site_id);
-  const vehicle = catalogById.get(item.vehicle_id);
+  const site = catalogById.locations.get(item.site_id);
+  const vehicle = catalogById.vehicles.get(item.vehicle_id);
   return (
     <div className="asset-record">
       <dl className="asset-specs">
         <div><dt>Patrimônio</dt><dd>{item.asset_tag}</dd></div>
         <div><dt>Local</dt><dd>{item.location || 'Sem local informado'}</dd></div>
-        <div><dt>Localização superior</dt><dd>{catalogById.get(site?.parent_id)?.name || '—'}</dd></div>
+        <div><dt>Localização superior</dt><dd>{catalogById.locations.get(site?.parent_id)?.name || '—'}</dd></div>
         <div><dt>Localização</dt><dd>{site?.name || '—'}</dd></div>
         <div><dt>Veículo</dt><dd>{vehicle ? vehicle.name + ' · ' + vehicle.plate : '—'}</dd></div>
         <div><dt>Situação</dt><dd>{statuses[item.status]}</dd></div>
@@ -66,17 +66,17 @@ export function AssetTree({ equipment, results, equipmentById, catalog, hierarch
   const groups = new Map();
   const vehicleById = new Map(catalog.filter(entry => entry.kind === 'vehicle').map(entry => [entry.id, entry]));
   function levelsFor(placement) {
-    const vehicle = vehicleById.get(placement.vehicle_api_id);
+    const vehicle = vehicleById.get(placement.vehicle_id);
     return [
       { type: 'organization', id: placement.organization_id, label: placement.organization_name ?? 'Organização',
         context: { organization_id: placement.organization_id } },
       { type: 'location', id: placement.location_id, label: placement.location_name,
-        context: { organization_id: placement.organization_id, site_id: placement.location_api_id } },
+        context: { organization_id: placement.organization_id, site_id: placement.location_id } },
       { type: 'zone', id: placement.zone_id, label: placement.zone_name,
-        context: { organization_id: placement.organization_id, site_id: placement.location_api_id, zone_id: placement.zone_id } },
+        context: { organization_id: placement.organization_id, site_id: placement.location_id, zone_id: placement.zone_id } },
       { type: 'vehicle', id: placement.vehicle_id, label: placement.vehicle_name || vehicle?.plate || 'Veículo',
-        context: { organization_id: placement.organization_id, site_id: vehicle?.parent_id ?? placement.location_api_id,
-          vehicle_id: placement.vehicle_api_id } },
+        context: { organization_id: placement.organization_id, site_id: vehicle?.parent_id ?? placement.location_id,
+          vehicle_id: placement.vehicle_id } },
     ].filter(level => level.id != null && level.label);
   }
   const keyFor = level => level.type + '-' + level.id;

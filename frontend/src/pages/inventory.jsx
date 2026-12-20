@@ -123,6 +123,7 @@ export function Inventory({ user, onSessionEnd, onUserUpdate }) {
   }
 
   function selectNavigation(destination) {
+    if (window.matchMedia('(max-width: 680px)').matches) setMenuOpen(false);
     if (destination.namespace === 'stock') setStockInitial({ tab: 'balances', filter: 'all' });
     if (destination === settingsNavigation || destination.namespace === 'settings') destination = settingsStructure[0];
     setOffset(0);
@@ -285,7 +286,15 @@ export function Inventory({ user, onSessionEnd, onUserUpdate }) {
   const manufacturers = useMemo(() => groupedOptions(summary?.manufacturer), [summary]);
   const activeCategory = categories.some(option => option.key === categoryFilter) ? categoryFilter : '';
   const activeManufacturer = manufacturers.some(option => option.key === manufacturerFilter) ? manufacturerFilter : '';
-  const catalogById = useMemo(() => new Map(catalog.map(entry => [entry.id, entry])), [catalog]);
+  const catalogById = useMemo(() => {
+    const locations = new Map();
+    const vehicles = new Map();
+    for (const entry of catalog) {
+      const index = entry.kind === 'vehicle' ? vehicles : locations;
+      index.set(entry.id, entry);
+    }
+    return { locations, vehicles };
+  }, [catalog]);
   const links = useMemo(() => linkOptions(summary, catalogById), [summary, catalogById]);
   const params = new URLSearchParams({ q: query, status: statusFilter, category: activeCategory,
     manufacturer: activeManufacturer, ...columnFilters, offset, limit: pageSize }).toString();
@@ -314,7 +323,7 @@ export function Inventory({ user, onSessionEnd, onUserUpdate }) {
   const pageRows = page?.params === params ? page.rows : null;
   const equipment = complete ?? pageRows ?? summary?.recent ?? null;
   const equipmentById = useMemo(() => new Map(equipment?.map(item => [item.id, item])), [equipment]);
-  const locationLabel = item => catalogById.get(item.site_id)?.name || item.location || '';
+  const locationLabel = item => catalogById.locations.get(item.site_id)?.name || item.location || '';
   const columnEntries = useMemo(() => Object.entries({
     parent: { label: 'ativo pai', empty: 'Sem ativo pai', key: item => String(item.parent_id ?? 'none') },
     location: { label: 'localização', empty: 'Sem localização', key: item => item.site_id == null
@@ -340,9 +349,9 @@ export function Inventory({ user, onSessionEnd, onUserUpdate }) {
       (!activeCategory || searchKey(item.category ?? '') === activeCategory) &&
       (!activeManufacturer || searchKey(item.manufacturer ?? '') === activeManufacturer) &&
       columnEntries.every(([key, column]) => !columnFilters[key] || column.key(item) === columnFilters[key]) &&
-      (!query || [item.name, item.asset_tag, item.location, catalogById.get(item.site_id)?.name,
-        catalogById.get(catalogById.get(item.site_id)?.parent_id)?.name,
-        catalogById.get(item.vehicle_id)?.name, catalogById.get(item.vehicle_id)?.plate]
+      (!query || [item.name, item.asset_tag, item.location, catalogById.locations.get(item.site_id)?.name,
+        catalogById.locations.get(catalogById.locations.get(item.site_id)?.parent_id)?.name,
+        catalogById.vehicles.get(item.vehicle_id)?.name, catalogById.vehicles.get(item.vehicle_id)?.plate]
         .some(value => searchKey(value ?? '').includes(query))));
   }, [table, pageRows, tree, postgres, hierarchy, hasFilters, complete, statusFilter, activeCategory,
     activeManufacturer, columnEntries, columnFilters, catalogById, query]);
@@ -402,7 +411,7 @@ export function Inventory({ user, onSessionEnd, onUserUpdate }) {
             <span aria-hidden="true" />
           </button>
           <EdpLogo compact />
-          <span>RFID-INV</span>
+          <span>SmartTrack</span>
         </div>
         <NavigationSearch onSelect={selectNavigation} isAdmin={isAdmin} postgres={postgres} settingsStructure={settingsStructure} />
         <div className="topbar-tools">
@@ -594,7 +603,7 @@ export function Inventory({ user, onSessionEnd, onUserUpdate }) {
                         <td>{item.manufacturer || '—'}</td>
                       <td>{item.parent_name || '—'}</td>
                         <td>{locationLabel(item) || '—'}</td>
-                        <td>{catalogById.get(item.vehicle_id)?.plate || '—'}</td>
+                        <td>{catalogById.vehicles.get(item.vehicle_id)?.plate || '—'}</td>
                         <td><span className="status" data-status={item.status}>{statuses[item.status]}</span></td>
                         <td>{canEdit && <div className="actions">
                           <button disabled={busy} aria-label={'Editar ' + item.name} onClick={() => openForm(item)}>Editar</button>
@@ -657,7 +666,7 @@ export function Inventory({ user, onSessionEnd, onUserUpdate }) {
                     setForm(previous => ({ ...previous, site_id: siteId, vehicle_id: null, zone_id: null, organization_id: null }));
                   }}
                   options={catalog.filter(item => item.kind === 'site' || (postgres && item.kind === 'location')).map(item => ({
-                    value: item.id, label: [catalogById.get(item.parent_id)?.name, item.name].filter(Boolean).join(' / '),
+                    value: item.id, label: [catalogById.locations.get(item.parent_id)?.name, item.name].filter(Boolean).join(' / '),
                   }))} />
               </div>
               <div className="reference-field"><span>Veículo</span>

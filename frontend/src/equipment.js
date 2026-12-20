@@ -61,11 +61,11 @@ export function linkOptions(summary, catalog) {
   if (!summary) return options;
   for (const { ref, label } of summary.parent) options.parent.set(String(ref), label);
   for (const { ref } of summary.vehicle) {
-    const vehicle = catalog.get(ref);
+    const vehicle = catalog.vehicles.get(ref);
     if (vehicle) options.vehicle.set(String(ref), [vehicle.plate, vehicle.name].filter(Boolean).join(' · '));
   }
   for (const { ref, label } of summary.location) {
-    if (ref != null) options.location.set(String(ref), catalog.get(ref)?.name || 'Sem localização');
+    if (ref != null) options.location.set(String(ref), catalog.locations.get(ref)?.name || 'Sem localização');
     else if (label) options.location.set('text:' + searchKey(label), label);
   }
   return options;

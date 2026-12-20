@@ -46,12 +46,12 @@ def build_read_router(authenticated_read):
             if not isinstance(connection, PostgresConnection):
                 return []
             return [dict(row) for row in connection.execute("""
-                SELECT asset.inventory_api_id AS equipment_id, organization.organization_id,
+                SELECT asset.equipment_id, organization.organization_id,
                        coalesce(organization.trade_name, organization.legal_name) AS organization_name,
-                       location.location_id, location.inventory_api_id AS location_api_id,
+                       location.location_id,
                        CASE WHEN location.inventory_kind <> 'unassigned' THEN location.name END AS location_name,
                        zone.location_zone_id AS zone_id, zone.name AS zone_name,
-                       vehicle.vehicle_id, vehicle.inventory_api_id AS vehicle_api_id,
+                       vehicle.vehicle_id,
                        CASE WHEN vehicle.vehicle_id IS NOT NULL
                             THEN coalesce(nullif(vehicle.inventory_name, ''), concat_ws(' ', vehicle.brand, vehicle.model))
                        END AS vehicle_name
@@ -130,7 +130,7 @@ def build_read_router(authenticated_read):
                     ORDER BY relation.is_primary DESC, relation.bound_at DESC, relation.tag_binding_id DESC
                     LIMIT 1
                 ) AS binding ON tag.tag_id IS NULL
-                WHERE asset.inventory_api_id = ? AND asset.deleted_at IS NULL
+                WHERE asset.equipment_id = ? AND asset.deleted_at IS NULL
             """, (equipment_id,)).fetchone()
             if row is None:
                 raise HTTPException(404, "Equipamento não encontrado.")
@@ -149,8 +149,8 @@ def build_read_router(authenticated_read):
             assets = connection.execute(f"""
                 SELECT latest.*, site.name AS site_name, area.name AS location_name
                 FROM equipment_latest_position AS latest
-                LEFT JOIN asset_catalog AS site ON site.id = latest.site_id
-                LEFT JOIN asset_catalog AS area ON area.id = site.parent_id
+                LEFT JOIN asset_catalog AS site ON site.id = latest.site_id AND site.kind <> 'vehicle'
+                LEFT JOIN asset_catalog AS area ON area.id = site.parent_id AND area.kind <> 'vehicle'
                 {"WHERE " + contains(connection, asset_text) if term else ""}
                 ORDER BY lower(latest.name), latest.equipment_id
             """, args)
@@ -161,7 +161,7 @@ def build_read_router(authenticated_read):
                        CASE WHEN site.latitude IS NOT NULL THEN 'site'
                             WHEN area.latitude IS NOT NULL THEN 'location' END AS source
                 FROM asset_catalog AS site
-                LEFT JOIN asset_catalog AS area ON area.id = site.parent_id
+                LEFT JOIN asset_catalog AS area ON area.id = site.parent_id AND area.kind <> 'vehicle'
                 WHERE site.kind = 'site' {"AND " + contains(connection, site_text) if term else ""}
                 ORDER BY lower(site.name), site.id
             """, args)

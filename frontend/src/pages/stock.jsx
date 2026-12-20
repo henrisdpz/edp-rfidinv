@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, RefreshCw, Settings2, X } from 'lucide-react';
+import { Boxes, PackageCheck, PackagePlus, ChevronDown, MapPin, Search, ArrowUpRight, Check, RefreshCw, Settings2, X } from 'lucide-react';
 import { statuses } from '../equipment.js';
 import { searchKey } from '../components/search-select.jsx';
 
@@ -110,42 +110,75 @@ export function StockRequest({ items, api, isAdmin, onClose, onDone }) {
   </Modal>;
 }
 
+function BalanceRow({ row, onEdit }) {
+  const [open, setOpen] = useState(false);
+  return <li>
+    <button className="balance-row" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <span className="balance-location"><MapPin aria-hidden="true" size={18} />
+        <span><strong>{row.place}</strong><small>{[row.category, row.organization].filter(Boolean).join(' · ')}</small></span>
+      </span>
+      <span><small>Cadastrados</small>{row.registered}</span>
+      <span><small>Em estoque</small><b>{row.available}</b>{row.low && <span className="stock-flag">Baixo</span>}</span>
+      <span><small>Repor</small>{row.suggested}</span>
+      <ChevronDown size={18} aria-hidden="true" />
+    </button>
+    {open && <div className="balance-info">
+      <dl>
+        <div><dt>Estoque de segurança</dt><dd>{row.reorder_point == null ? '—' : row.safety_stock}</dd></div>
+        <div><dt>Ponto de reposição</dt><dd>{row.reorder_point ?? '—'}</dd></div>
+        <div><dt>Prazo de entrega</dt><dd>{row.lead_days} d</dd></div>
+        <div><dt>Saídas em 30 dias</dt><dd>{row.issued}</dd></div>
+        <div><dt>Idade máxima</dt><dd>{row.age_days == null ? '—' : row.age_days + ' d'}{row.unknown > 0 && <small>{row.unknown} sem data</small>}</dd></div>
+        <div><dt>90 dias ou mais</dt><dd>{row.aged}</dd></div>
+      </dl>
+      {onEdit && <button className="with-icon" onClick={() => onEdit(row)}><Settings2 />Definir parâmetros</button>}
+    </div>}
+  </li>;
+}
+
 function Balances({ rows, api, isAdmin, onChange, initialFilter }) {
   const [filter, setFilter] = useState(initialFilter);
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState(null);
+  const [previous, setPrevious] = useState(null);
   const filtered = rows.filter(row => searchKey(placeName(row) + ' ' + row.category).includes(searchKey(search)) &&
     (filter === 'all' || (filter === 'low' && row.low) || (filter === 'aged' && row.aged) ||
       (filter === 'suggested' && row.suggested) || (filter === 'unset' && row.reorder_point == null)));
   return <>
-    <div className="stock-filters">
-      <input type="search" aria-label="Buscar saldo" placeholder="Localização, organização ou categoria" value={search}
-        onChange={event => setSearch(event.target.value)} />
-      <select aria-label="Filtrar saldo" value={filter} onChange={event => setFilter(event.target.value)}>
-        <option value="all">Todos os saldos</option><option value="low">Estoque baixo</option>
-        <option value="suggested">Reposição sugerida</option><option value="aged">90 dias ou mais</option>
-        <option value="unset">Sem parâmetros</option>
-      </select>
+    <div className="stock-summary" aria-label="Totais dos saldos filtrados">
+      {[[Boxes, 'Cadastrados', 'registered'], [PackageCheck, 'Em estoque', 'available'], [PackagePlus, 'A repor', 'suggested']]
+        .map(([Icon, label, key]) => <div key={key}><Icon aria-hidden="true" />
+          <div>{label}<strong>{filtered.reduce((sum, row) => sum + row[key], 0).toLocaleString('pt-BR')}</strong></div>
+        </div>)}
     </div>
-    <div className="table-wrap"><table className="stock-table"><thead><tr>
-      <th>Localização / Categoria</th><th>Cadastrados</th><th>Em estoque</th><th>Segurança</th><th>Ponto de reposição</th>
-      <th>Saídas em 30 dias</th><th>Prazo</th><th>Repor</th><th>Idade máxima</th><th>≥ 90 dias</th>{isAdmin && <th>Parâmetros</th>}
-    </tr></thead><tbody>
-      {filtered.map(row => <tr key={JSON.stringify([row.place_key, row.category_key])}>
-        <td><strong>{row.place}</strong><small>{[row.category, row.organization].filter(Boolean).join(' · ')}</small></td>
-        <td>{row.registered}</td><td><b>{row.available}</b>{row.low && <span className="stock-flag">Baixo</span>}</td>
-        <td>{row.reorder_point == null ? '—' : row.safety_stock}</td><td>{row.reorder_point ?? '—'}</td>
-        <td>{row.issued}</td><td>{row.lead_days} d</td><td><b>{row.suggested}</b></td>
-        <td>{row.age_days == null ? '—' : row.age_days + ' d'}{row.unknown > 0 && <small>{row.unknown} sem data</small>}</td>
-        <td>{row.aged}</td>
-        {isAdmin && <td><button className="with-icon" onClick={() => setEditing(row)}><Settings2 />Definir</button></td>}
-      </tr>)}
-      {!filtered.length && <tr><td colSpan={isAdmin ? 11 : 10}>Nenhum saldo para exibir.</td></tr>}
-    </tbody></table></div>
-    <p className="stock-help">Cada patrimônio em estoque conta como uma unidade. O alerta é ativado ao atingir o ponto de reposição.
-      A sugestão usa a média de alocações e empréstimos dos últimos 30 dias × prazo de entrega, mais segurança, descontando o saldo.
+    <section className="balances" aria-label="Saldos por localização">
+      <div className="stock-filters">
+        <div className="balance-search"><Search size={17} aria-hidden="true" />
+          <input type="search" aria-label="Buscar saldo" placeholder="Localização, organização ou categoria" value={search}
+            onChange={event => { setPrevious(null); setSearch(event.target.value); }} />
+        </div>
+        <select aria-label="Filtrar saldo" value={filter} onChange={event => { setPrevious(null); setFilter(event.target.value); }}>
+          <option value="all">Todos os saldos</option><option value="low">Estoque baixo</option>
+          <option value="suggested">Reposição sugerida</option><option value="aged">90 dias ou mais</option>
+          <option value="unset">Sem parâmetros</option>
+        </select>
+        {(search || filter !== 'all' || previous) && <button onClick={() => {
+          setSearch(previous?.search ?? '');
+          setFilter(previous?.filter ?? 'all');
+          setPrevious(previous ? null : { search, filter });
+        }}>{previous ? 'Desfazer limpeza' : 'Limpar filtros'}</button>}
+      </div>
+      <div className="balance-head" aria-hidden="true"><span>Localização e categoria</span><span>Cadastrados</span><span>Em estoque</span><span>Repor</span></div>
+      <ul>{filtered.map(row => <BalanceRow key={JSON.stringify([row.place_key, row.category_key])} row={row} onEdit={isAdmin ? setEditing : null} />)}</ul>
+      <p role="status">{filtered.length ? (filtered.length === 1 ? '1 saldo' : filtered.length + ' saldos') + ' · Selecione uma linha para ver os detalhes.'
+        : rows.length ? 'Nenhum saldo encontrado. Altere a busca ou limpe os filtros.' : 'Nenhum saldo cadastrado.'}</p>
+    </section>
+    <details className="stock-help"><summary>Como funciona a reposição?</summary>
+      <p>Cada patrimônio em estoque conta como uma unidade. O alerta é ativado ao atingir o ponto de reposição.
+      A sugestão usa a média diária de alocações e empréstimos dos últimos 30 dias × prazo de entrega, mais segurança, descontando o saldo.
       Em alerta, sugere pelo menos o necessário para superar o ponto. Sem parâmetros, usa 7 dias e segurança zero.</p>
-    <p className="stock-help">A idade conta dias desde a última movimentação de cada unidade disponível. Ativos anteriores ao histórico podem estar sem data.</p>
+      <p>A idade conta os dias desde a última movimentação de cada unidade disponível. Ativos anteriores ao histórico podem estar sem data.</p>
+    </details>
     {editing && <Modal title="Parâmetros de reposição" onClose={() => setEditing(null)} submitLabel="Salvar parâmetros"
       onSubmit={async values => {
         await api('/stock/policy', json({ ...values, place_key: editing.place_key, category_key: editing.category_key }, 'PUT'));
@@ -224,7 +257,7 @@ export function StockPage({ api, user, feed, initial, onInventory, reload }) {
   return <section className="stock-page">
     <header className="inventory-header">
       <div><p className="eyebrow">Inventário</p><h1>Estoque</h1></div>
-      <div className="actions"><Freshness feed={feed} /><button className="primary" onClick={onInventory}>Ver equipamentos</button></div>
+      <div className="actions"><Freshness feed={feed} /><button className="primary with-icon" onClick={onInventory}>Ver equipamentos<ArrowUpRight aria-hidden="true" /></button></div>
     </header>
     <nav className="settings-hub" aria-label="Estoque">
       {Object.entries({ balances: 'Saldos e reposição', events: 'Movimentações',

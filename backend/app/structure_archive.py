@@ -48,9 +48,8 @@ def archive_record(db, table, record_id, user_id):
     key = next(iter(TABLE_DEFINITIONS[table]))
     relation = sql.Identifier(*table.split("."))
     identity = sql.Identifier(key)
-    extra = sql.SQL(", inventory_api_id") if table == "core.equipment" else sql.SQL("")
-    record = db.execute(sql.SQL("SELECT {}{} FROM {} WHERE {} = %s{} FOR UPDATE").format(
-        identity, extra, relation, identity, active_record_filter(table),
+    record = db.execute(sql.SQL("SELECT {} FROM {} WHERE {} = %s{} FOR UPDATE").format(
+        identity, relation, identity, active_record_filter(table),
     ), (record_id,)).fetchone()
     if record is None:
         raise HTTPException(404, "Registro não encontrado.")
@@ -89,6 +88,6 @@ def archive_record(db, table, record_id, user_id):
         relation, identity,
     ), (user_id, record_id))
     if table == "core.equipment":
-        db.execute("UPDATE core.equipment SET inventory_parent_api_id = NULL WHERE inventory_parent_api_id = %s",
-                   (record["inventory_api_id"],))
+        db.execute("UPDATE core.equipment SET parent_equipment_id = NULL WHERE parent_equipment_id = %s",
+                   (record_id,))
     audit_record(db, table, record_id, "DELETE", user_id)
