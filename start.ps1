@@ -73,7 +73,7 @@ try {
         $env:RFID_DATABASE_URL="postgresql://rfid:$($cfg.RFID_DB_PASSWORD)@127.0.0.1:55439/postgres"
         & $python -m apps.api.database
         if ($LASTEXITCODE -ne 0) {throw "Falha nas migrações."}
-        & $python -m db.seed
+        if ($Demo) { & $python -m db.seed --demo } else { & $python -m db.seed }
         if ($LASTEXITCODE -ne 0) {throw "Falha ao criar a primeira conta."}
         if ($Check) {
             & $python -c "from apps.api.database import connect; from apps.api.jobs import run; from apps.api.main import health; db=connect();run(db);db.commit();print(health())"

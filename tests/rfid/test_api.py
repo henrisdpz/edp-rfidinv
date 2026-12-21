@@ -32,7 +32,26 @@ class Integration(unittest.TestCase):
             self.assertFalse(
                 one(db, "SELECT 1 FROM core.app_user"), "Use um banco de teste vazio."
             )
-            seed(db, password, secret, token)
+            seed(db, password, secret, token, demo=False)
+            seed(db, password, secret, token, compact=True)
+            # Upgrade the four-item sample, then restore the small fixture for the API flow.
+            with db.transaction(force_rollback=True):
+                seed(db, password, secret, token)
+                seed(db, password, secret, token)
+                for table, count in {
+                    "core.equipment": 150, "core.vehicle": 20, "core.location": 5,
+                    "rfid.tag": 150, "rfid.scan_session": 100, "ops.inventory_schedule": 10,
+                    "ops.maintenance_order": 15, "rfid.reader": 5,
+                }.items():
+                    self.assertEqual(one(db, f"SELECT count(*) n FROM {table}")["n"], count, table)
+                for site in db.execute("""SELECT l.code,count(DISTINCT e.equipment_id) assets,
+                        count(DISTINCT v.vehicle_id) fleet FROM core.location l
+                        JOIN core.equipment e ON e.home_location_id=l.location_id
+                        JOIN core.vehicle v ON v.base_location_id=l.location_id GROUP BY l.code"""):
+                    self.assertEqual((site["assets"],site["fleet"]), (30,4))
+                self.assertTrue(one(db, "SELECT 1 FROM rfid.scan_result WHERE result_status='MISSING'"))
+                self.assertTrue(one(db, "SELECT 1 FROM ops.position_reading"))
+                self.assertTrue(one(db, "SELECT 1 FROM rfid.scan_session WHERE is_compliant"))
         c = TestClient(app)
 
         def call(path, data=None, status=200):

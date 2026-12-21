@@ -1,32 +1,43 @@
 import os
+import sys
 
 from apps.api.catalog import save
 from apps.api.database import connect, one
 from apps.api.service import assign, bind, lock
 
 
-def seed(db, password, otp, device_token, demo=True):
-    from apps.api.database import digest
-
+def seed(db, password, otp, device_token, demo=True, *, compact=False):
     lock(db)
-    if one(db, "SELECT 1 FROM core.app_user"):
-        return
 
     def add(name, /, **data):
         return save(db, name, {"role": "ADMIN"}, data)["id"]
 
-    admin = add(
-        "app_user",
-        username="admin",
-        email="admin@example.invalid",
-        role="ADMIN",
-        password=password,
-    )
-    db.execute(
-        "UPDATE core.app_user SET otp_secret=%s WHERE public_id=%s", (otp, admin)
-    )
+    if not one(db, "SELECT 1 FROM core.app_user"):
+        admin = add(
+            "app_user",
+            username="admin",
+            email="admin@example.invalid",
+            role="ADMIN",
+            password=password,
+        )
+        db.execute(
+            "UPDATE core.app_user SET otp_secret=%s WHERE public_id=%s", (otp, admin)
+        )
     if not demo:
         return
+
+    # Expand only a blank catalog or the original four-item demo, never a working inventory.
+    if not one(db, "SELECT 1 FROM core.location"):
+        seed_sample(db, add, device_token)
+    if not compact:
+        from .demo import expand_demo
+
+        expand_demo(db, add, device_token)
+
+
+def seed_sample(db, add, device_token):
+    from apps.api.database import digest
+
     loc = add(
         "location",
         code="SP",
@@ -90,5 +101,5 @@ if __name__ == "__main__":
             os.environ["RFID_ADMIN_PASSWORD"],
             os.environ["RFID_OTP_SECRET"],
             os.getenv("RFID_DEMO_TOKEN"),
-            os.getenv("RFID_DEMO") == "1",
+            os.getenv("RFID_DEMO") == "1" or "--demo" in sys.argv,
         )

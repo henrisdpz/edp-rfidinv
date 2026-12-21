@@ -11,7 +11,7 @@ O ponto de entrada no Windows é `./start.ps1`.
 | Comando na raiz | Finalidade |
 | --- | --- |
 | `./start.ps1` | Iniciar a gestão RFID, o coletor, a API, o worker e o PostgreSQL local na instalação padrão |
-| `./start.ps1 -Demo` | Incluir demonstração ao configurar pela primeira vez |
+| `./start.ps1 -Demo` | Carregar a demonstração em uma base vazia ou ampliar a demo original |
 | `./start.ps1 -Check` | Verificar a instalação. Se já estiver ativa, apenas consultar a saúde da API |
 | `./start.ps1 -Docker` | Iniciar os serviços com Compose e volume próprio |
 | `./stop-rfid.ps1` | Encerrar a instância local RFID da porta 8080 |
@@ -54,7 +54,9 @@ A gestão na porta 8080 reutiliza os componentes React e os estilos do frontend 
 
 ### Demonstração
 
-1. Em Equipamentos, abra um patrimônio para ver a linha do tempo. Confira em Kit × atribuído os dois veículos. O primeiro tem dois multímetros e o segundo tem apenas um dos dois exigidos.
+No Windows, execute `pwsh -File .\start.ps1 -Demo` com a instância local parada. A carga inclui 150 equipamentos com tags, 20 veículos e 5 sedes, com 30 equipamentos e 4 veículos por sede. São 5 conferências por veículo nos últimos 17 dias, além de posições, divergências, agendas e manutenções. Repetir o comando preserva a demonstração existente. A expansão automática da carga antiga exige os quatro equipamentos originais, as duas sedes e veículos de exemplo, o token do coletor de teste e nenhuma conferência.
+
+1. No Dashboard, compare a conformidade por sede e por veículo. Em Equipamentos, abra um patrimônio para ver a linha do tempo. Em Hierarquia, pesquise por “Chave de torque” para localizar as maletas e seus itens.
 2. Em Abrir coletor, escolha Base Paulista e Coletor de teste. Informe `RFID_DEMO_TOKEN` e baixe a referência. Em uma base sem demonstração, crie primeiro uma sede e um coletor. O token é exibido uma única vez.
 3. Selecione Saída de veículo e ABC1D21. Inicie a conferência, desligue a rede e use Arquivo ou simulação → Simular esperados com 0% de falhas. O motorista é opcional. Quando informado, assine antes de concluir. Ao reconectar, confira os dois itens sincronizados.
 4. Teste o leitor HID digitando o EPC seguido de Enter ou importe um TXT com um EPC por linha. CSV aceita o cabeçalho `epc;tid;rssi;read_at`, com data ISO 8601 e fuso. Os três últimos campos são opcionais. Para importar o cadastro em lote, use Tags RFID → Importar tags.
