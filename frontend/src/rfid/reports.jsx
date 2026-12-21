@@ -3,6 +3,7 @@ import { Download, Printer, Search } from "lucide-react";
 import { downloadCsv } from "../csv.js";
 import { searchKey } from "../components/search-select.jsx";
 import { groups } from "./records.js";
+import { go, PageLink } from "./navigation.jsx";
 import "./reports.css";
 
 const reportGroups = {
@@ -72,15 +73,15 @@ function ReportNavigation({ entity }) {
           <section key={label}>
             <h2>{label}</h2>
             {ids.map((id) => (
-              <a key={id} href={"#" + id} aria-current={entity === id ? "page" : undefined}>
+              <PageLink key={id} page={id} aria-current={entity === id ? "page" : undefined}>
                 {groups.Relatórios[id]}
-              </a>
+              </PageLink>
             ))}
           </section>
         ))}
       </div>
       <label className="report-picker">Relatório
-        <select value={entity} onChange={(event) => { location.hash = event.target.value; }}>
+        <select value={entity} onChange={(event) => go(event.target.value)}>
           {Object.entries(reportGroups).map(([label, ids]) => (
             <optgroup key={label} label={label}>
               {ids.map((id) => <option key={id} value={id}>{groups.Relatórios[id]}</option>)}

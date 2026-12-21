@@ -1,107 +1,59 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Building2, Clock3, LocateFixed, MapPin, Search } from 'lucide-react';
-import L from 'leaflet';
-import 'leaflet/dist/leaflet.css';
-import SearchSelect from '../components/search-select.jsx';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Building2, Link2, LocateFixed, RotateCcw } from 'lucide-react';
+import SearchSelect, { searchKey } from '../components/search-select.jsx';
 import PageHeader from '../components/page-header.jsx';
+import { statuses } from '../equipment.js';
+import PositionMap, { hasPosition, radiusFrom } from './position-map.jsx';
+import './geolocation.css';
 
-const sources = { gps: 'GPS do dispositivo', site: 'Coordenadas da localização', location: 'Coordenadas da localização superior' };
+const sources = { gps: 'GPS do dispositivo', site: 'Coordenadas da sede', location: 'Coordenadas da localização superior' };
 const staleAfterMs = 7 * 24 * 60 * 60 * 1000;
 const dateFormat = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
 const initialResults = { assets: [], sites: [] };
-const hasPosition = item => item.latitude != null && item.longitude != null;
-const isStale = item => item.read_at && Date.now() - Date.parse(item.read_at) >= staleAfterMs;
-const formatDate = value => value ? dateFormat.format(new Date(value)) : 'Sem leitura registrada';
-const searchKey = value => value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLocaleLowerCase('pt-BR').trim();
+const filters = ['site', 'category', 'status', 'vehicle', 'age'];
+const formatDate = value => dateFormat.format(new Date(value));
 
-function popupContent(point, onHistory) {
-  const root = document.createElement('div');
-  root.className = 'position-popup';
-  const title = document.createElement('strong');
-  title.textContent = point.name;
-  root.append(title);
-  for (const text of [point.place, point.read_at && formatDate(point.read_at), sources[point.source]]) {
-    if (!text) continue;
-    const line = document.createElement('p');
-    line.textContent = text;
-    root.append(line);
+function writeMapParams(changes) {
+  const url = new URL(location.href);
+  for (const [key, value] of Object.entries(changes)) {
+    if (value == null || value === '') url.searchParams.delete(key);
+    else url.searchParams.set(key, value);
   }
-  if (point.kind === 'asset' && isStale(point)) {
-    const notice = document.createElement('p');
-    notice.className = 'position-stale';
-    notice.textContent = 'Posição antiga · 7 dias ou mais';
-    root.append(notice);
-  }
-  if (point.kind === 'asset') {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.textContent = 'Ver histórico';
-    button.addEventListener('click', () => onHistory(point));
-    root.append(button);
-  }
-  return root;
+  if (url.href !== location.href) window.history.replaceState(window.history.state, '', url);
 }
 
-function PositionMap({ points, focus, onHistory }) {
-  const container = useRef(null);
-  const map = useRef(null);
-  const layer = useRef(null);
-  const markers = useRef(new Map());
-  const [tileError, setTileError] = useState(false);
+function choices(assets, key, label) {
+  return [...new Map(assets.filter(asset => asset[key]).map(asset => [asset[key], asset[label]]))]
+    .sort(([, left], [, right]) => left.localeCompare(right, 'pt-BR'));
+}
 
-  useEffect(() => {
-    const instance = L.map(container.current).setView([-15.7, -47.9], 4);
-    const tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-    });
-    tiles.on('tileerror', () => setTileError(true));
-    tiles.on('tileload', () => setTileError(false));
-    tiles.addTo(instance);
-    layer.current = L.layerGroup().addTo(instance);
-    map.current = instance;
-    const resize = new ResizeObserver(() => instance.invalidateSize({ pan: false }));
-    resize.observe(container.current);
-    return () => {
-      resize.disconnect();
-      instance.remove();
-    };
-  }, []);
+function positionAge(asset, now) {
+  if (!asset.read_at) return 'never';
+  return now - Date.parse(asset.read_at) >= staleAfterMs ? 'stale' : 'recent';
+}
 
-  useEffect(() => {
-    layer.current.clearLayers();
-    markers.current.clear();
-    const bounds = L.latLngBounds([]);
-    for (const point of points) {
-      const latLng = [point.latitude, point.longitude];
-      const variant = point.kind === 'asset' && isStale(point) ? 'stale' : point.kind;
-      const marker = L.marker(latLng, {
-        title: point.name,
-        alt: point.name,
-        icon: L.divIcon({
-          className: 'position-marker position-marker-' + variant,
-          iconSize: [19, 19],
-          iconAnchor: [9, 9],
-          popupAnchor: [0, -11],
-        }),
-      }).bindPopup(popupContent(point, onHistory)).addTo(layer.current);
-      bounds.extend(latLng);
-      markers.current.set(point.key, marker);
-    }
-    if (bounds.isValid()) map.current.fitBounds(bounds, { padding: [32, 32], maxZoom: 15, animate: false });
-  }, [points, onHistory]);
+function FilterChip({ field, label, options, value, onChange }) {
+  return <select className="geo-filter" aria-label={label} data-active={Boolean(value)} value={value}
+    onChange={event => onChange(field, event.target.value)}>
+    <option value="">{label}</option>
+    {value && !options.some(([id]) => id === value) && <option value={value}>Opção indisponível</option>}
+    {options.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+  </select>;
+}
 
-  useEffect(() => {
-    const marker = markers.current.get(focus?.key);
-    if (!marker) return;
-    map.current.setView(marker.getLatLng(), Math.max(map.current.getZoom(), 15), { animate: false });
-    marker.openPopup();
-  }, [focus, points]);
-
-  return <div className="position-map-frame">
-    <div className="position-map" ref={container} aria-label="Mapa de posições registradas" />
-    {tileError && <p className="map-tile-status" role="status">Mapa-base temporariamente indisponível. Os pontos registrados continuam disponíveis.</p>}
-  </div>;
+function AssetList({ items, busy, onHistory, now }) {
+  return <ul className="position-results">
+    {items.map(asset => <li key={asset.equipment_id}>
+      <div className="position-result">
+        <strong>{asset.name}</strong>
+        <small>{asset.asset_tag} · {asset.site ?? 'Sem sede'}</small>
+        {asset.read_at && <small>{formatDate(asset.read_at)}</small>}
+        {positionAge(asset, now) === 'stale' &&
+          <small className="position-stale">Posição antiga</small>}
+      </div>
+      <button type="button" disabled={busy} onClick={() => onHistory(asset)}>Histórico</button>
+    </li>)}
+  </ul>;
 }
 
 function currentCoordinates() {
@@ -118,66 +70,102 @@ function currentCoordinates() {
   });
 }
 
-export default function GeolocationPage({ api, canEdit }) {
+export default function GeolocationPage({ api, canEdit, canEditGeofence }) {
   const [data, setData] = useState(initialResults);
-  const [query, setQuery] = useState('');
-  const [appliedQuery, setAppliedQuery] = useState('');
+  const [query, setQuery] = useState(() => new URLSearchParams(location.search).get('q')?.slice(0, 120) ?? '');
+  const [active, setActive] = useState(() => {
+    const params = new URLSearchParams(location.search);
+    return Object.fromEntries(filters.map(key => [key, params.get(key) ?? '']));
+  });
+  const [selectedSite, setSelectedSite] = useState(() => new URLSearchParams(location.search).get('base'));
   const [focus, setFocus] = useState(null);
-  const [history, setHistory] = useState(null);
-  const [assetOptions, setAssetOptions] = useState([]);
+  const [positionHistory, setPositionHistory] = useState(null);
   const [selectedAsset, setSelectedAsset] = useState(null);
-  const [busy, setBusy] = useState(false);
+  const [draft, setDraft] = useState(null);
+  const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
-  async function refresh(term, centerResult = false) {
-    const response = await api('/geolocation/search?q=' + encodeURIComponent(term));
-    if (!term) setAssetOptions(response.assets.map(asset => ({
-      value: asset.equipment_id, label: asset.asset_tag + ' · ' + asset.name,
-    })));
+  const refresh = useCallback(async () => {
+    const response = await api('/geolocation/search');
     setData(response);
-    setAppliedQuery(term);
-    if (centerResult) {
-      const eligible = [
-        ...response.assets.filter(hasPosition).map(item => ({ ...item, key: 'asset-' + item.equipment_id })),
-        ...response.sites.filter(hasPosition).map(item => ({ ...item, key: 'site-' + item.id })),
-      ];
-      const exact = eligible.filter(item => [item.name, item.asset_tag ?? '']
-        .some(value => searchKey(value) === searchKey(term)));
-      const target = exact.length === 1 ? exact[0] : eligible.length === 1 ? eligible[0] : null;
-      setFocus(target ? { key: target.key } : null);
-    }
-  }
+    return response;
+  }, [api]);
 
   useEffect(() => {
-    setBusy(true);
-    refresh('').catch(failure => setError(failure.message)).finally(() => setBusy(false));
+    refresh().catch(failure => setError(failure.message)).finally(() => setBusy(false));
+  }, [refresh]);
+
+  const saveView = useCallback(({ lat, lng, z }) => {
+    writeMapParams({ lat: lat.toFixed(6), lng: lng.toFixed(6), z });
   }, []);
 
-  async function search(event) {
-    event.preventDefault();
-    setBusy(true);
-    setError('');
-    setNotice('');
-    try { await refresh(query.trim(), true); }
-    catch (failure) { setError(failure.message); }
-    finally { setBusy(false); }
+  const selectSite = useCallback(id => {
+    setSelectedSite(id);
+    setPositionHistory(null);
+    setDraft(null);
+    setFocus(null);
+    writeMapParams({ base: id });
+  }, []);
+
+  function changeFilter(field, value) {
+    setActive(current => ({ ...current, [field]: value }));
+    writeMapParams({ [field]: value });
+    if (field === 'site') selectSite(null);
   }
 
-  const openHistory = useCallback(async asset => {
+  function changeQuery(value) {
+    setQuery(value);
+    writeMapParams({ q: value });
+  }
+
+  const { matchingAssets, visibleSites, now } = useMemo(() => {
+    const now = Date.now();
+    const term = searchKey(query);
+    const matchingAssets = data.assets.filter(asset =>
+      [asset.name, asset.asset_tag, asset.site, asset.location_name, asset.place, asset.plate, asset.category]
+        .some(value => searchKey(value).includes(term)) &&
+      (!active.site || (asset.site_id ?? 'none') === active.site) &&
+      (!active.category || (asset.category_id ?? 'none') === active.category) &&
+      (!active.status || asset.status === active.status) &&
+      (!active.vehicle || (asset.vehicle_id ?? 'none') === active.vehicle) &&
+      (!active.age || active.age === positionAge(asset, now))
+    );
+    const counts = new Map();
+    for (const asset of matchingAssets) {
+      counts.set(asset.site_id, (counts.get(asset.site_id) ?? 0) + 1);
+    }
+    const filterEquipment = active.category || active.status || active.vehicle || active.age;
+    const visibleSites = data.sites
+      .filter(site => (!active.site || site.id === active.site) &&
+        (counts.has(site.id) || (!filterEquipment &&
+          [site.name, site.location_name].some(value => searchKey(value).includes(term)))))
+      .map(site => ({ ...site, count: counts.get(site.id) ?? 0 }));
+    return { matchingAssets, visibleSites, now };
+  }, [active, data, query]);
+  const site = data.sites.find(item => item.id === selectedSite);
+  const listedAssets = site ? matchingAssets.filter(asset => asset.site_id === site.id) : matchingAssets;
+  const withReadings = listedAssets.filter(asset => asset.read_at)
+    .sort((a, b) => Date.parse(a.read_at) - Date.parse(b.read_at));
+  const neverRead = listedAssets.filter(asset => !asset.read_at);
+  const assetOptions = useMemo(() => data.assets.map(asset => ({
+    value: asset.equipment_id, label: asset.asset_tag + ' · ' + asset.name,
+  })), [data.assets]);
+
+  async function openHistory(asset) {
     setBusy(true);
     setError('');
     setNotice('');
     try {
       const readings = await api('/geolocation/assets/' + asset.equipment_id + '/history');
-      setHistory({ asset, readings });
+      setPositionHistory({ asset, readings });
       setFocus(null);
     } catch (failure) {
       setError(failure.message);
     } finally {
       setBusy(false);
     }
-  }, [api]);
+  }
 
   async function record(useGps) {
     setBusy(true);
@@ -185,50 +173,111 @@ export default function GeolocationPage({ api, canEdit }) {
     setNotice('');
     try {
       const body = useGps ? await currentCoordinates() : {};
-      await api('/geolocation/assets/' + selectedAsset + '/readings', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
+      await api('/geolocation/assets/' + selectedAsset + '/readings', { method: 'POST', body: JSON.stringify(body) });
+      setNotice('Leitura registrada.');
+      try {
+        const updated = await refresh();
+        const asset = updated.assets.find(item => item.equipment_id === selectedAsset);
+        selectSite(asset?.site_id ?? null);
+      } catch (failure) {
+        setError('A leitura foi salva. ' + failure.message);
+      }
     } catch (failure) {
       setError(failure.message);
-      setBusy(false);
-      return;
-    }
-    setNotice('Leitura registrada.');
-    try {
-      await refresh('');
-      setQuery('');
-      setFocus({ key: 'asset-' + selectedAsset });
-    } catch (failure) {
-      setError('A leitura foi salva. ' + failure.message);
     } finally {
       setBusy(false);
     }
   }
 
-  const points = useMemo(() => history
-    ? history.readings.map(item => ({ ...item, name: history.asset.name, key: 'reading-' + item.id, kind: 'reading' }))
-    : [
-      ...data.sites.filter(hasPosition).map(item => ({ ...item, place: item.location_name, key: 'site-' + item.id, kind: 'site' })),
-      ...data.assets.filter(hasPosition).map(item => ({ ...item, key: 'asset-' + item.equipment_id, kind: 'asset' })),
-    ], [data, history]);
+  function showSite(item) {
+    selectSite(item.id);
+    if (hasPosition(item)) setFocus(item);
+  }
+
+  function startEditing() {
+    const own = site.source === 'site';
+    setDraft({
+      id: site.id,
+      latitude: own ? site.latitude : null,
+      longitude: own ? site.longitude : null,
+      radius: site.geofence_radius_m > 0 ? String(site.geofence_radius_m) : '',
+      mode: own ? 'radius' : 'center',
+    });
+    if (hasPosition(site)) setFocus({ ...site });
+  }
+
+  function draw(latLng) {
+    setDraft(current => current.mode === 'center' ? {
+      ...current, latitude: latLng.lat, longitude: latLng.lng, mode: 'radius',
+    } : { ...current, radius: String(radiusFrom(current, latLng)) });
+  }
+
+  async function saveArea(event) {
+    event.preventDefault();
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await api('/records/location/' + draft.id, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          latitude: Number(draft.latitude.toFixed(6)),
+          longitude: Number(draft.longitude.toFixed(6)),
+          geofence_radius_m: draft.radius === '' ? null : Number(draft.radius),
+        }),
+      });
+      setDraft(null);
+      setNotice('Área da sede atualizada.');
+      try { await refresh(); }
+      catch (failure) { setError('A área foi salva. ' + failure.message); }
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function copyLink() {
+    try {
+      await navigator.clipboard.writeText(location.href);
+      setNotice('Link do mapa copiado.');
+    } catch {
+      setNotice('Copie a URL na barra de endereço para compartilhar o mapa.');
+    }
+  }
+
+  const chipOptions = {
+    site: [...data.sites.map(item => [item.id, item.name]), ['none', 'Sem sede']],
+    category: [...choices(data.assets, 'category_id', 'category'), ['none', 'Sem categoria']],
+    status: Object.entries(statuses),
+    vehicle: [...choices(data.assets, 'vehicle_id', 'plate'), ['none', 'Sem veículo']],
+    age: [['recent', 'Menos de 7 dias'], ['stale', '7 dias ou mais'], ['never', 'Nunca lidos']],
+  };
+  const chipLabels = { site: 'Sede', category: 'Categoria', status: 'Status', vehicle: 'Veículo', age: 'Idade da posição' };
 
   return <>
-    <PageHeader context="Inventário / Posições registradas" title="Geolocalização" />
+    <PageHeader context="Inventário / Posições registradas" title="Geolocalização">
+      <button type="button" className="with-icon" onClick={() => setFocus({ state: true })}><RotateCcw aria-hidden="true" /> São Paulo</button>
+      <button type="button" className="with-icon" onClick={copyLink}><Link2 aria-hidden="true" /> Copiar link do mapa</button>
+    </PageHeader>
+    <div className="geo-filters" role="group" aria-label="Filtros do mapa">
+      <input type="search" aria-label="Buscar equipamento ou sede" placeholder="Nome, patrimônio ou sede"
+        maxLength={120} value={query} onChange={event => changeQuery(event.target.value)} />
+      {filters.map(field => <FilterChip key={field} field={field} label={chipLabels[field]}
+        options={chipOptions[field]} value={active[field]} onChange={changeFilter} />)}
+    </div>
     {error && <p role="alert" className="error">{error}</p>}
     {notice && <p role="status">{notice}</p>}
     <div className="geolocation-layout">
-      <PositionMap points={points} focus={focus} onHistory={openHistory} />
+      <PositionMap sites={visibleSites} selected={selectedSite} focus={focus} onSelect={selectSite}
+        onView={saveView} draft={draft} onDraw={draft && !busy ? draw : null} />
       <aside className="panel geolocation-side">
-        {history ? <>
-          <button type="button" onClick={() => { setHistory(null); setFocus({ key: 'asset-' + history.asset.equipment_id }); }}>
-            Voltar ao mapa
-          </button>
-          <h2>Histórico de {history.asset.name}</h2>
-          {history.readings.length ? <ul className="position-results">
-            {history.readings.map(item => <li key={item.id}>
-              <button type="button" className="position-result" onClick={() => setFocus({ key: 'reading-' + item.id })}>
+        {positionHistory ? <>
+          <button type="button" onClick={() => { setPositionHistory(null); setFocus(null); }}>Voltar à lista</button>
+          <h2>Histórico de {positionHistory.asset.name}</h2>
+          {positionHistory.readings.length ? <ul className="position-results">
+            {positionHistory.readings.map(item => <li key={item.id}>
+              <button type="button" className="position-result" onClick={() => setFocus({ ...item, reading: true })}>
                 <strong>{formatDate(item.read_at)}</strong>
                 <small>{item.place} · {sources[item.source]}</small>
                 <small>{item.latitude.toFixed(5)}, {item.longitude.toFixed(5)}</small>
@@ -236,32 +285,44 @@ export default function GeolocationPage({ api, canEdit }) {
             </li>)}
           </ul> : <p>Nenhuma leitura registrada.</p>}
         </> : <>
-          <form className="map-search" onSubmit={search}>
-            <label>Buscar ativo ou localização<input type="search" maxLength={120} value={query}
-              placeholder="Nome, patrimônio ou localização" onChange={event => setQuery(event.target.value)} /></label>
-            <button type="submit" className="with-icon" disabled={busy}><Search aria-hidden="true" />Buscar</button>
-          </form>
-          <p className="position-stale"><Clock3 aria-hidden="true" /> Posição antiga a partir de 7 dias</p>
-          {appliedQuery && <p>Resultados para “{appliedQuery}”</p>}
-          <ul className="position-results">
-            {data.assets.map(asset => <li key={'asset-' + asset.equipment_id}>
-              <button type="button" className="position-result" disabled={!hasPosition(asset)}
-                onClick={() => setFocus({ key: 'asset-' + asset.equipment_id })}>
-                <strong className="with-icon"><MapPin aria-hidden="true" />{asset.name}</strong>
-                <small>{asset.asset_tag} · {formatDate(asset.read_at)}</small>
-                {isStale(asset) && <small className="position-stale">Posição antiga</small>}
-              </button>
-              <button type="button" disabled={busy} onClick={() => openHistory(asset)}>Histórico</button>
-            </li>)}
-            {data.sites.map(site => <li key={'site-' + site.id}>
-              <button type="button" className="position-result" disabled={!hasPosition(site)}
-                onClick={() => setFocus({ key: 'site-' + site.id })}>
-                <strong className="with-icon"><Building2 aria-hidden="true" />{site.name}</strong>
-                <small>{site.location_name} · {sources[site.source] ?? 'Sem coordenadas'}</small>
-              </button>
-            </li>)}
-          </ul>
-          {!data.assets.length && !data.sites.length && <p role="status">{busy ? 'Carregando posições…' : 'Nenhum ativo ou localização encontrada.'}</p>}
+          {site ? <>
+            <button type="button" onClick={() => selectSite(null)}>Todas as sedes</button>
+            <h2>{site.name}</h2>
+            <small>{listedAssets.length} {listedAssets.length === 1 ? 'equipamento' : 'equipamentos'}
+              {!hasPosition(site) && ' · Sem coordenadas'}
+              {site.source === 'site' && site.geofence_radius_m > 0 && ' · Raio de ' + site.geofence_radius_m + ' m'}
+            </small>
+            {canEditGeofence && (draft ? <form className="geo-area-form" onSubmit={saveArea}>
+              <p>{draft.mode === 'center' ? 'Clique no mapa para marcar o centro da sede.' : 'Clique no limite da área no mapa ou informe o raio em metros.'}</p>
+              <button type="button" disabled={busy} onClick={() => setDraft({ ...draft, mode: 'center' })}>Marcar centro no mapa</button>
+              <label>Raio da sede (m)<input type="number" min="1" max="20000000" step="1"
+                value={draft.radius} disabled={busy} onChange={event => setDraft({ ...draft, radius: event.target.value })} /></label>
+              <div className="actions">
+                <button type="submit" className="primary" disabled={busy || !hasPosition(draft)}>Salvar área</button>
+                <button type="button" disabled={busy} onClick={() => setDraft(null)}>Cancelar</button>
+              </div>
+            </form> : <button type="button" className="geo-edit-area" disabled={busy} onClick={startEditing}>Editar área da sede</button>)}
+          </> : <>
+            <h2>Sedes</h2>
+            {visibleSites.length ? <ul className="position-results geo-sites">
+              {visibleSites.map(item => <li key={item.id}>
+                <button type="button" className="position-result" onClick={() => showSite(item)}>
+                  <strong className="with-icon"><Building2 aria-hidden="true" />{item.name}</strong>
+                  <small>{item.count} {item.count === 1 ? 'equipamento' : 'equipamentos'}
+                    {!hasPosition(item) && ' · Sem coordenadas'}</small>
+                </button>
+              </li>)}
+            </ul> : <p>{busy ? 'Carregando sedes…' : 'Nenhuma sede encontrada.'}</p>}
+          </>}
+          {!!withReadings.length && <section aria-label="Equipamentos com posição">
+            <h2>Posição mais antiga primeiro</h2>
+            <AssetList items={withReadings} busy={busy} onHistory={openHistory} now={now} />
+          </section>}
+          {!!neverRead.length && <section aria-label="Equipamentos nunca lidos">
+            <h2>Nunca lidos ({neverRead.length})</h2>
+            <AssetList items={neverRead} busy={busy} onHistory={openHistory} now={now} />
+          </section>}
+          {!busy && !listedAssets.length && <p>Nenhum equipamento encontrado.</p>}
           {canEdit && <section className="record-position">
             <h2>Registrar leitura</h2>
             <div className="reference-field"><span>Ativo</span>

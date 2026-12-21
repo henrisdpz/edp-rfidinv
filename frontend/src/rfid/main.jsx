@@ -19,7 +19,10 @@ import {
   FileChartColumn,
   History,
   Wrench,
-  BookOpen,
+  FolderOpen,
+  BookOpenText,
+  PanelLeftClose,
+  PanelLeftOpen,
   Moon,
   Sun,
 } from "lucide-react";
@@ -33,6 +36,7 @@ import { equipmentCsvFields, statuses } from "../equipment.js";
 import { api, all, notice } from "../../../apps/web/common.js";
 import { names, groups, registryGroups, pageContext, controller } from "./records.js";
 import { Avatar, SettingsPage } from "./settings.jsx";
+import { currentPage, go, navigationEvent, PageLink } from "./navigation.jsx";
 import ReportPage from "./reports.jsx";
 import "../styles.css";
 import "../pages/dashboard.css";
@@ -72,13 +76,12 @@ const icons = {
   tag: Radio,
   app_user: Users,
   audit_log: ShieldCheck,
-  cadastros: BookOpen,
+  cadastros: FolderOpen,
   reports: FileChartColumn,
   settings: Settings,
 };
-const routeId = (id) => ({ cadastros: "location", reports: "kits" })[id] ?? id;
-const go = (id) => (location.hash = routeId(id));
-const hash = () => location.hash.slice(1) || "home";
+const documentation = { href: "/docs", target: "_blank", rel: "noopener noreferrer" };
+const roleLabels = { ADMIN: "Admin", MANAGER: "Gestor", OPERATOR: "Operador", AUDITOR: "Auditor" };
 const byId = (items) => new Map(items.map((i) => [i.id, i]));
 
 function Registry({ page }) {
@@ -88,12 +91,12 @@ function Registry({ page }) {
     <>
       <nav className="settings-hub registry-tabs" aria-label="Categorias de dados mestres">
         {entries.map(([label, ids]) => (
-          <a key={label} href={"#" + ids[0]} aria-current={selected === label ? "true" : undefined}>{label}</a>
+          <PageLink key={label} page={ids[0]} aria-current={selected === label ? "true" : undefined}>{label}</PageLink>
         ))}
       </nav>
       <nav className="registry-links" aria-label={selected}>
         {registryGroups[selected].map((id) => (
-          <a key={id} href={"#" + id} aria-current={page === id ? "page" : undefined}>{names[id]}</a>
+          <PageLink key={id} page={id} aria-current={page === id ? "page" : undefined}>{names[id]}</PageLink>
         ))}
       </nav>
     </>
@@ -101,15 +104,17 @@ function Registry({ page }) {
 }
 
 function Workspace({ user, meta, onUserUpdate }) {
-  const [route, setRoute] = useState(hash);
+  const [route, setRoute] = useState(currentPage);
   const [menu, setMenu] = useState(innerWidth > 680);
   const [query, setQuery] = useState("");
   const [themeBusy, setThemeBusy] = useState(false);
   const search = useRef();
+  const searchRequested = useRef(false);
+  const mobileMenuToggle = useRef();
   const allowed = (id) =>
     Object.hasOwn(names, id) &&
     (!["app_user", "audit_log"].includes(id) || meta.entities[id]);
-  const page = allowed(route) ? routeId(route) : "home";
+  const page = allowed(route) ? route : "home";
   const registry = Object.hasOwn(groups["Dados mestres"], page);
   const report = Object.hasOwn(groups.Relatórios, page);
   const canManageUsers = Boolean(meta.entities.app_user);
@@ -132,11 +137,33 @@ function Workspace({ user, meta, onUserUpdate }) {
     }
   }
 
+  function focusSearch() {
+    if (search.current?.getClientRects().length) {
+      search.current.focus();
+    } else {
+      searchRequested.current = true;
+      setMenu(true);
+    }
+  }
+
+  useEffect(() => {
+    if (menu && searchRequested.current) {
+      searchRequested.current = false;
+      search.current?.focus();
+    }
+  }, [menu]);
+
+  function closeMobileMenu() {
+    if (innerWidth > 680) return;
+    if (document.activeElement?.closest(".sidebar")) mobileMenuToggle.current?.focus();
+    setMenu(false);
+  }
+
   useEffect(() => {
     function navigate() {
-      setRoute(hash());
+      setRoute(currentPage());
       setQuery("");
-      if (innerWidth <= 680) setMenu(false);
+      closeMobileMenu();
     }
     function shortcut(event) {
       const modified = (event.ctrlKey || event.altKey) && !event.getModifierState("AltGraph");
@@ -147,33 +174,35 @@ function Workspace({ user, meta, onUserUpdate }) {
       if (target instanceof HTMLElement &&
           (target.isContentEditable || target.closest("input, textarea, select, [role='textbox']"))) return;
       event.preventDefault();
-      search.current?.focus();
+      focusSearch();
     }
     window.addEventListener("hashchange", navigate);
+    window.addEventListener("popstate", navigate);
+    window.addEventListener(navigationEvent, navigate);
     document.addEventListener("keydown", shortcut, true);
     return () => {
       window.removeEventListener("hashchange", navigate);
+      window.removeEventListener("popstate", navigate);
+      window.removeEventListener(navigationEvent, navigate);
       document.removeEventListener("keydown", shortcut, true);
     };
   }, []);
   const matches = Object.keys(names).filter(
     (id) => allowed(id) && searchKey(names[id]).includes(searchKey(query)),
   );
-  function link(id, Icon = icons[id] || ClipboardList, current = page === id) {
+  function link(id, Icon = icons[id] || ClipboardList, current = page === id, compact = false) {
     return (
-      <a
+      <PageLink
         key={id}
-        href={"#" + routeId(id)}
-        className="nav-item"
+        page={id}
+        className={compact ? "tool-icon" : "nav-item"}
+        aria-label={compact ? names[id] : undefined}
+        title={compact ? names[id] : undefined}
         aria-current={current ? "page" : undefined}
-        onClick={() => {
-          setQuery("");
-          if (innerWidth <= 680) setMenu(false);
-        }}
       >
         <Icon aria-hidden="true" />
-        {names[id]}
-      </a>
+        {!compact && names[id]}
+      </PageLink>
     );
   }
   async function logout() {
@@ -189,68 +218,19 @@ function Workspace({ user, meta, onUserUpdate }) {
   return (
     <div className={"workspace" + (menu ? "" : " menu-closed")}>
       <header className="topbar">
-        <div className="identity">
+        <div className="topbar-mobile-brand">
           <button
-            className="menu-toggle"
+            type="button"
+            ref={mobileMenuToggle}
+            className="tool-icon"
             aria-label={menu ? "Recolher menu lateral" : "Abrir menu lateral"}
             aria-expanded={menu}
             aria-controls="inventory-menu"
             onClick={() => setMenu(!menu)}
           >
-            <span />
+            {menu ? <PanelLeftClose aria-hidden="true" /> : <PanelLeftOpen aria-hidden="true" />}
           </button>
-          <EdpLogo />
           <span>SmartTrack</span>
-        </div>
-        <div
-          className="navigation-search"
-          onBlur={(e) => {
-            if (!e.currentTarget.contains(e.relatedTarget)) setQuery("");
-          }}
-        >
-          <Search className="navigation-search-icon" />
-          <input
-            ref={search}
-            aria-label="Pesquisar no menu"
-            aria-keyshortcuts="/"
-            placeholder="Pesquisar no menu"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Escape") {
-                setQuery("");
-                e.currentTarget.blur();
-              }
-              if (e.key === "Enter" && matches.length) {
-                go(matches[0]);
-                setQuery("");
-              }
-            }}
-          />
-          <button type="button" className="search-shortcut" aria-label="Focar a pesquisa do menu"
-            title="Atalho de pesquisa (/)" onClick={() => search.current?.focus()}>
-            <kbd>/</kbd>
-          </button>
-          {query && (
-            <div className="navigation-results">
-              {matches.slice(0, 9).map((id) => (
-                <button
-                  key={id}
-                  onClick={() => {
-                    go(id);
-                    setQuery("");
-                  }}
-                >
-                  {names[id]}
-                </button>
-              ))}
-              {!matches.length && (
-                <div className="navigation-empty">
-                  Nenhuma página encontrada
-                </div>
-              )}
-            </div>
-          )}
         </div>
         <div className="topbar-tools">
           <a className="tool-icon collector" href="/field/" aria-label="Abrir coletor" title="Abrir coletor">
@@ -258,10 +238,6 @@ function Workspace({ user, meta, onUserUpdate }) {
           </a>
           <button className="tool-icon" aria-label="Alertas" title="Alertas" onClick={() => go("alert")}>
             <Bell aria-hidden="true" />
-          </button>
-          <button type="button" className="tool-icon theme-toggle" aria-label="Tema escuro" aria-pressed={dark}
-            title={dark ? "Ativar tema claro" : "Ativar tema escuro"} disabled={themeBusy} onClick={toggleTheme}>
-            {dark ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}
           </button>
           <button className="tool-icon profile-shortcut" title={"Configurações · " + user.username}
             aria-label={"Configurações da conta: " + user.username} onClick={() => go("settings")}>
@@ -278,34 +254,133 @@ function Workspace({ user, meta, onUserUpdate }) {
           </button>
         </div>
       </header>
-      <aside className="sidebar" id="inventory-menu" inert={!menu}>
-        <nav aria-label="Área de trabalho">
-          <div className="sidebar-pages">
-            <h2 className="nav-heading sidebar-label">Área de trabalho</h2>
-            {link("home")}
-            {sections.map(([title, Icon, ids]) => (
-              <details className="menu-group" key={title} open={ids.includes(page)}>
-                <summary>
-                  <Icon aria-hidden="true" />
-                  {title}
-                </summary>
-                <div className="nav-filters">
-                  {ids.filter(allowed).map((id) => link(id, icons[id] || Icon))}
-                </div>
-              </details>
-            ))}
-            {link("reports", FileChartColumn, report)}
-            {link("cadastros", BookOpen, registry)}
+      <aside className="sidebar">
+        <div className="identity sidebar-brand"><EdpLogo /></div>
+        <button
+          type="button"
+          className="tool-icon sidebar-toggle"
+          aria-label={menu ? "Recolher menu lateral" : "Abrir menu lateral"}
+          title={menu ? "Recolher menu lateral" : "Abrir menu lateral"}
+          aria-expanded={menu}
+          aria-controls="inventory-menu"
+          onClick={() => setMenu(!menu)}
+        >
+          {menu ? <PanelLeftClose aria-hidden="true" /> : <PanelLeftOpen aria-hidden="true" />}
+        </button>
+        <div className="sidebar-rail">
+          <nav aria-label="Atalhos da área de trabalho">
+            {link("home", LayoutDashboard, page === "home", true)}
+            {link("equipment", Boxes, page === "equipment", true)}
+            {link("scan_session", Radio, page === "scan_session", true)}
+            {link("reports", FileChartColumn, report, true)}
+            <button type="button" className="tool-icon" aria-label="Pesquisar no menu"
+              title="Pesquisar no menu (/)" onClick={focusSearch}>
+              <Search aria-hidden="true" />
+            </button>
+          </nav>
+          <div className="sidebar-rail-tools">
+            <a className="tool-icon rail-documentation" {...documentation} aria-label="Documentação da API"
+              title="Documentação da API">
+              <BookOpenText aria-hidden="true" />
+            </a>
+            <button type="button" className="tool-icon theme-toggle" aria-label="Tema escuro" aria-pressed={dark}
+              title={dark ? "Ativar tema claro" : "Ativar tema escuro"} disabled={themeBusy} onClick={toggleTheme}>
+              {dark ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}
+            </button>
+            <PageLink className="tool-icon rail-profile" page="settings" aria-label={"Configurações da conta: " + user.username}
+              title={"Configurações · " + user.username}>
+              <Avatar user={user} />
+            </PageLink>
           </div>
-          <div className="settings-nav">
-            {link("settings")}
-            {canManageUsers && link("app_user")}
-            <button type="button" className="nav-item" onClick={logout}>
+        </div>
+        <div className="sidebar-content" id="inventory-menu" hidden={!menu}>
+          <div className="sidebar-title">SmartTrack</div>
+          <div
+            className="navigation-search"
+            onBlur={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget)) setQuery("");
+            }}
+          >
+            <Search className="navigation-search-icon" aria-hidden="true" />
+            <input
+              ref={search}
+              aria-label="Pesquisar no menu"
+              aria-keyshortcuts="/"
+              placeholder="Pesquisar no menu"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  setQuery("");
+                  e.currentTarget.blur();
+                }
+                if (e.key === "Enter" && matches.length) {
+                  go(matches[0]);
+                }
+              }}
+            />
+            <button type="button" className="search-shortcut" aria-label="Focar a pesquisa do menu"
+              title="Atalho de pesquisa (/)" onClick={focusSearch}>
+              <kbd>/</kbd>
+            </button>
+            {query && (
+              <div className="navigation-results">
+                {matches.slice(0, 9).map((id) => (
+                  <button
+                    key={id}
+                    onClick={() => go(id)}
+                  >
+                    {names[id]}
+                  </button>
+                ))}
+                {!matches.length && (
+                  <div className="navigation-empty">Nenhuma página encontrada</div>
+                )}
+              </div>
+            )}
+          </div>
+          <nav className="sidebar-pages" aria-label="Menu principal">
+            <section className="sidebar-section" aria-labelledby="workspace-navigation">
+              <h2 className="nav-heading sidebar-label" id="workspace-navigation">Área de trabalho</h2>
+              {link("home")}
+              {sections.map(([title, Icon, ids]) => (
+                <details className="menu-group" key={title} open={ids.includes(page)}>
+                  <summary>
+                    <Icon aria-hidden="true" />
+                    {title}
+                  </summary>
+                  <div className="nav-filters">
+                    {ids.filter(allowed).map((id) => link(id, icons[id] || Icon))}
+                  </div>
+                </details>
+              ))}
+              {link("reports", FileChartColumn, report)}
+              {link("cadastros", FolderOpen, registry)}
+            </section>
+            <section className="sidebar-section" aria-labelledby="system-navigation">
+              <h2 className="nav-heading sidebar-label" id="system-navigation">Sistema</h2>
+              {link("settings")}
+              {canManageUsers && link("app_user")}
+              <a className="nav-item" {...documentation} title="Documentação da API">
+                <BookOpenText aria-hidden="true" />Documentação
+              </a>
+            </section>
+          </nav>
+          <section className="sidebar-account" aria-label="Conta">
+            <PageLink className="sidebar-account-profile" page="settings" title={"Configurações · " + user.username}>
+              <Avatar user={user} />
+              <span className="sidebar-account-details">
+                <strong>{user.username}</strong>
+                <small>{roleLabels[user.role] ?? user.role}</small>
+              </span>
+            </PageLink>
+            <button type="button" className="tool-icon sidebar-logout" onClick={logout}>
               <LogOut aria-hidden="true" />Sair
             </button>
-          </div>
-        </nav>
+          </section>
+        </div>
       </aside>
+
       <main className={"workspace-main" + (equipment ? " inventory-page" : "")}>
         {page === "settings" ? (
           <SettingsPage user={user} canManageUsers={canManageUsers} logout={logout}
@@ -316,6 +391,7 @@ function Workspace({ user, meta, onUserUpdate }) {
             <Geolocation
               api={geoApi}
               canEdit={["ADMIN", "MANAGER", "OPERATOR"].includes(user.role)}
+              canEditGeofence={["ADMIN", "MANAGER"].includes(user.role)}
             />
           </Suspense>
         ) : (

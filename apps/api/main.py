@@ -772,6 +772,13 @@ app.mount("/auth-ui", StaticFiles(directory="apps/web/auth"))
 
 @app.get("/index.html", include_in_schema=False)
 @app.get("/", include_in_schema=False)
+@app.get("/inventory/{page}", include_in_schema=False)
+@app.get("/operations/{page}", include_in_schema=False)
+@app.get("/monitoring/{page}", include_in_schema=False)
+@app.get("/history/{page}", include_in_schema=False)
+@app.get("/reports/{page}", include_in_schema=False)
+@app.get("/master-data/{page}", include_in_schema=False)
+@app.get("/system/{page}", include_in_schema=False)
 def management():
     return FileResponse("frontend/dist/index.html")
 

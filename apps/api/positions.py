@@ -16,6 +16,7 @@ SITES = """
 SELECT l.public_id id, l.name, p.name location_name,
        COALESCE(l.latitude,p.latitude)::float8 latitude,
        COALESCE(l.longitude,p.longitude)::float8 longitude,
+       l.geofence_radius_m,
        CASE WHEN l.latitude IS NOT NULL THEN 'site'
             WHEN p.latitude IS NOT NULL THEN 'location' END source
 FROM core.location l LEFT JOIN core.location p
@@ -42,10 +43,13 @@ def search(db, query):
         return term in normalized(' '.join(row.get(k) or '' for k in
             ('name','asset_tag','site','location_name','place','plate')))
 
-    rows=db.execute(f"""SELECT e.public_id equipment_id,e.asset_tag,e.name,l.name site,
-        p.name location_name,v.plate,r.* {PLACEMENT}
+    rows=db.execute(f"""SELECT e.public_id equipment_id,e.asset_tag,e.name,e.status,
+        l.public_id site_id,l.name site,p.name location_name,
+        v.public_id vehicle_id,v.plate,c.public_id category_id,c.name category,r.* {PLACEMENT}
+        JOIN core.equipment_model m ON m.equipment_model_id=e.equipment_model_id
+        JOIN core.equipment_category c ON c.equipment_category_id=m.equipment_category_id
         LEFT JOIN LATERAL (SELECT {POINT} FROM ops.position_reading
-          WHERE equipment_id=e.equipment_id ORDER BY read_at DESC LIMIT 1) r ON true
+          WHERE equipment_id=e.equipment_id ORDER BY read_at DESC, position_reading_id DESC LIMIT 1) r ON true
         WHERE e.deleted_at IS NULL ORDER BY e.asset_tag""").fetchall()
     return dict(assets=[r for r in rows if matches(r)],
                 sites=[r for r in db.execute(SITES+' ORDER BY l.name') if matches(r)])

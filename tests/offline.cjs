@@ -28,13 +28,27 @@ const { chromium } = require("playwright-core");
     await p.waitForSelector('input[aria-label="Pesquisar no menu"]:focus');
     await p.keyboard.type("Relatórios");
     await p.keyboard.press("Enter");
+    await p.waitForURL("**/reports/kits");
     await p.getByRole("heading", { name: "Kit × atribuído" }).waitFor();
     await p.getByRole("button", { name: "Imprimir relatório" }).waitFor();
     await p.getByRole("link", { name: "Vencimentos", exact: true }).click();
+    await p.waitForURL("**/reports/due");
     await p.getByLabel("Data inicial").waitFor();
+    await p.goBack();
+    await p.waitForURL("**/reports/kits");
+    await p.getByRole("heading", { name: "Kit × atribuído" }).waitFor();
     await p.locator(".identity img.edp-logo").evaluate((img) => img.decode());
     if (process.env.UI_PREVIEW) await p.screenshot({ path: "tmp/home.png" });
-    await p.locator('nav a[href="#equipment"]').click();
+    await p.getByRole("navigation", { name: "Atalhos da área de trabalho" })
+      .getByRole("link", { name: "Equipamentos", exact: true })
+      .click();
+    await p.waitForURL("**/inventory/equipment");
+    await p.reload();
+    await p.getByRole("heading", { name: "Todos os equipamentos" }).waitFor();
+    const account = p.getByRole("region", { name: "Conta", exact: true });
+    await account.getByText("admin", { exact: true }).waitFor();
+    await account.getByText("Admin", { exact: true }).waitFor();
+    await account.getByRole("button", { name: "Sair", exact: true }).waitFor();
     await click("Abrir");
     await click("Editar");
     await click("Salvar");
@@ -67,7 +81,25 @@ const { chromium } = require("playwright-core");
     )
       throw Error("CSV incompleto");
     await click("Fechar");
-    await p.locator('nav a[href="#geolocation"]').click();
+    await p.goto("http://127.0.0.1:8197/#geolocation");
+    await p.waitForURL("**/inventory/geolocation");
+    await p.getByRole("button", { name: /Base Paulista/ }).click();
+    await click("Editar área da sede");
+    await p.locator(".position-map").click({ position: { x: 130, y: 130 } });
+    await p.getByLabel("Raio da sede (m)").fill("250");
+    await click("Salvar área");
+    await p.getByText("Área da sede atualizada.").waitFor();
+    const siteMarker = p.locator(".position-marker-site");
+    await siteMarker.waitFor();
+    if (await siteMarker.count() !== 1) throw Error("Esperava um pino para a sede");
+    await siteMarker.click();
+    await p.getByRole("heading", { name: "Base Paulista" }).waitFor();
+    await p.getByLabel("Idade da posição").selectOption("never");
+    await p.waitForURL(/age=never/);
+    await p.reload();
+    await p.getByRole("heading", { name: "Base Paulista" }).waitFor();
+    await p.getByRole("heading", { name: /Nunca lidos/ }).waitFor();
+    await p.getByLabel("Idade da posição").selectOption("");
     await ctx.grantPermissions(["geolocation"], {
       origin: "http://127.0.0.1:8197",
     });

@@ -545,22 +545,14 @@ td code { color: var(--edp-seaweed); font-weight: 600; overflow-wrap: anywhere; 
 .map-tile-status { margin: 0; padding: 8px 12px; background: var(--surface); }
 .geolocation-side { padding: 14px; }
 .geolocation-side h2 { margin-block: 10px; }
-.map-search, .record-position { display: grid; gap: 8px; justify-items: start; }
-.map-search label, .record-position .reference-field { width: 100%; }
+.record-position { display: grid; gap: 8px; justify-items: start; }
+.record-position .reference-field { width: 100%; }
 .position-stale { background: var(--edp-yellow-light); color: var(--ink); padding: 2px 5px; border-radius: 3px; font-weight: 700; }
-.position-stale svg { width: 14px; height: 14px; vertical-align: middle; }
 .position-results { list-style: none; padding: 0; margin-block: 8px; max-height: 300px; overflow: auto; }
 .position-results li { display: flex; align-items: center; justify-content: space-between; gap: 5px; padding-block: 6px; border-top: 1px solid var(--line); }
 .position-result { display: grid; flex: 1; min-width: 0; text-align: left; padding: 5px; background: transparent; border-color: transparent; overflow-wrap: anywhere; }
 .position-result strong { justify-content: start; }
-.position-result:disabled { opacity: .78; }
 .record-position { border-top: 1px solid var(--line); padding-top: 10px; }
-.position-marker { border: 2px solid var(--surface); border-radius: 50%; background: var(--accent); }
-.position-marker-site { background: var(--edp-seaweed); border-radius: 3px; }
-.position-marker-reading { background: var(--edp-violet); }
-.position-marker-stale { background: var(--edp-yellow); border-color: var(--edp-marine); }
-.position-popup p { margin-block: 4px; }
-.position-popup button { margin-top: 6px; }
 @media (max-width: 850px) {
   .geolocation-layout { grid-template-columns: minmax(0, 1fr); }
   .position-map { height: 50vh; min-height: 310px; }

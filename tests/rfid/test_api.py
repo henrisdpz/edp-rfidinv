@@ -228,7 +228,19 @@ class Integration(unittest.TestCase):
         self.assertEqual([r["source"] for r in readings],["gps","location"])
         self.assertEqual(readings[1]["place"],"São Luís")
         self.assertEqual(len(call("geolocation/search?q=sao%20luis")["sites"]),2)
-        self.assertEqual(call("geolocation/search?q=filho")["assets"][0]["latitude"],0)
+        asset_position = call("geolocation/search?q=filho")["assets"][0]
+        self.assertEqual(asset_position["latitude"], 0)
+        self.assertEqual(asset_position["site_id"], site)
+        self.assertEqual(asset_position["status"], "IN_STOCK")
+        self.assertTrue(asset_position["category_id"])
+        response = c.patch(
+            f"/api/v1/records/location/{site}",
+            json=dict(latitude=-23.55, longitude=-46.63, geofence_radius_m=250),
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        site_position = next(s for s in call("geolocation/search")["sites"] if s["id"] == site)
+        self.assertEqual(site_position["geofence_radius_m"], 250)
+        self.assertEqual(site_position["source"], "site")
         self.assertEqual(c.delete(url).status_code,200)
         assets={r["id"]:r for r in call("records/equipment")["items"]}
         self.assertIsNone(assets[child]["parent_id"])

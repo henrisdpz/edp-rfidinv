@@ -21,7 +21,7 @@ export const groups = {
     alert: "Alertas",
     maintenance_order: "Manutenção",
     inventory_schedule: "Agenda",
-    cadastros: "Dados mestres",
+    cadastros: "Cadastro",
     reports: "Relatórios",
     settings: "Configurações",
     app_user: "Usuários e permissões",
