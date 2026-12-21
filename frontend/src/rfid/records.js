@@ -413,7 +413,5 @@ export function controller(user, meta, page, refresh) {
     edit,
     open,
     table,
-    admin: admin(),
-    columns: meta.entities[page]?.columns,
   };
 }

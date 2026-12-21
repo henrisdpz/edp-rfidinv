@@ -302,20 +302,12 @@
 .stock-dashboard .inventory-header {
   align-items: end;
 }
-.rfid-metrics {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
-  gap: 12px;
-}
 .rfid-block {
   margin-top: 12px;
 }
-.rfid-metrics .metric, .stock-dashboard .rfid-block {
+.stock-dashboard .rfid-block {
   border: 1px solid var(--line);
   border-radius: 6px;
-}
-.rfid-metrics .metric strong {
-  font-variant-numeric: tabular-nums;
 }
 .rfid-search {
   margin-right: auto;
