@@ -74,7 +74,7 @@ docker compose --env-file .env.rfid down
 | --- | --- |
 | RFID_DB_PASSWORD | Senha aleatória do PostgreSQL local ou Compose. Use caracteres hexadecimais. |
 | RFID_DATABASE_URL | URL PostgreSQL exclusiva da v1 em execução manual. Os scripts configuram a conexão local automaticamente. |
-| RFID_ADMIN_PASSWORD | Senha inicial com 12 a 256 caracteres. |
+| RFID_ADMIN_PASSWORD | Senha inicial com 8 a 256 caracteres. |
 | RFID_OTP_SECRET | Chave aleatória Base32 do autenticador do administrador. |
 | RFID_DEMO | 1 para dados fictícios na primeira inicialização, 0 para banco sem exemplos. |
 | RFID_DEMO_TOKEN | Token aleatório de alta entropia do coletor demonstrativo. |
@@ -82,7 +82,24 @@ docker compose --env-file .env.rfid down
 
 Para outra máquina ou celular, publique por proxy HTTPS na mesma origem, com acesso restrito ao serviço na porta 8080. O service worker exige contexto seguro. Não exponha o PostgreSQL. Em execução manual, compile a gestão com `npm ci --prefix frontend` e `npm run build --prefix frontend`, instale `pip install -r requirements.txt`, defina as variáveis, rode `python -m apps.api.database` e `python -m db.seed`. Execute `python -m uvicorn apps.api.main:app --port 8080` e `python -m apps.api.jobs` em processos separados. A saúde está em `/api/v1/health` e as métricas da gestão em `/api/v1/metrics`.
 
+### Administração e conta
+
+O avatar abre a conta em `/system/account`. A página `/system/settings` é reservada a administradores. A migração 010 mantém os usuários anteriores com escopo global. Em Usuários e permissões, selecione uma sede e opcionalmente uma zona para restringir o acesso. Um perfil clonado recebe uma cópia das restrições do perfil de origem e não pode ampliar os privilégios do perfil base.
+
+- Contas com escopo podem consultar relatórios, operar o coletor e, quando o perfil permite, criar e editar equipamentos, veículos, leitores, agenda, pessoas, compartimentos e manutenção dentro do escopo. Exclusão, mapa e operações globais ficam bloqueados. Um coletor de zona precisa estar associado à zona.
+- Para importar usuários, use cabeçalhos `username;email;password;role;scope_site;scope_zone`. As duas últimas colunas são opcionais e recebem os UUIDs públicos das sedes e zonas. Cadastre contas com MFA obrigatório individualmente para receber a chave do autenticador.
+- A conformidade é a proporção de sessões concluídas em conformidade. As notificações são internas. A fila mostra a soma dos últimos saldos comunicados, sem incluir novas leituras desconectadas.
+- A redução da retenção exclui partições mensais vencidas na próxima execução da manutenção. Faça um backup antes da alteração.
+
+### SSO com OpenID Connect
+
+Configure `RFID_HTTPS=1`, `RFID_OIDC_ISSUER` com a URL HTTPS exata do emissor, `RFID_OIDC_CLIENT_ID`, `RFID_OIDC_SECRET`, `RFID_OIDC_SESSION_KEY` com pelo menos 32 caracteres aleatórios e `RFID_OIDC_CALLBACK` com a URL pública HTTPS de `/api/v1/auth/oidc/callback`. Registre essa URL no provedor. Reinicie o serviço e ative OIDC em Segurança.
+
+O provisionamento é explícito. Para cada conta autorizada, o administrador do banco deve preencher `core.app_user.auth_provider` com o emissor e `external_subject` com o identificador `sub` do provedor. Contas com MFA exigem `mfa` na declaração `amr`. O login local continua disponível.
+
 ### Backup e restauração
+
+Em Dados e privacidade, o comando de backup executa `pg_dump` no servidor e grava um arquivo no formato personalizado. No Compose o diretório é `/srv/backups` no volume `backups`. Na instalação manual, disponibilize `pg_dump` no PATH e defina `RFID_BACKUP_DIR` como diretório privado fora da árvore pública. Os arquivos contêm dados pessoais e credenciais protegidas do sistema. Restrinja o acesso e guarde as cópias em armazenamento protegido.
 
 No Compose, faça o dump em formato customizado e copie para armazenamento protegido. Para restaurar, use outro banco vazio. Confira a versão das migrações, os totais e as permissões antes de alterar a conexão. Exemplo em PowerShell
 

@@ -41,6 +41,54 @@
         }
       }
     },
+    "/api/v1/auth/provider": {
+      "get": {
+        "summary": "Provider",
+        "operationId": "provider_api_v1_auth_provider_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/oidc": {
+      "get": {
+        "summary": "Corporate",
+        "operationId": "corporate_api_v1_auth_oidc_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/oidc/callback": {
+      "get": {
+        "summary": "Callback",
+        "operationId": "callback_api_v1_auth_oidc_callback_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/auth/me": {
       "get": {
         "summary": "Me",
@@ -485,6 +533,60 @@
             }
           },
           "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/records/{name}/import": {
+      "post": {
+        "summary": "Import Catalog",
+        "operationId": "import_catalog_api_v1_records__name__import_post",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Name"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": true
+                },
+                "minItems": 1,
+                "maxItems": 1000,
+                "title": "Data"
+              }
+            }
+          }
         },
         "responses": {
           "200": {
@@ -1139,6 +1241,24 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": true
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Data"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -1332,6 +1452,235 @@
           }
         }
       }
+    },
+    "/api/v1/notifications": {
+      "get": {
+        "summary": "Notifications",
+        "operationId": "notifications_api_v1_notifications_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/settings": {
+      "get": {
+        "summary": "Settings",
+        "operationId": "settings_api_v1_admin_settings_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Configure",
+        "operationId": "configure_api_v1_admin_settings_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Policy"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/backup": {
+      "post": {
+        "summary": "Backup",
+        "operationId": "backup_api_v1_admin_backup_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/users/import": {
+      "post": {
+        "summary": "Import Users",
+        "operationId": "import_users_api_v1_admin_users_import_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array",
+                "maxItems": 200,
+                "minItems": 1,
+                "title": "Data"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/users/bulk": {
+      "post": {
+        "summary": "Bulk Users",
+        "operationId": "bulk_users_api_v1_admin_users_bulk_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkUsers"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/activity": {
+      "get": {
+        "summary": "Activity",
+        "operationId": "activity_api_v1_auth_activity_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/end-all": {
+      "post": {
+        "summary": "End All",
+        "operationId": "end_all_api_v1_auth_end_all_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/mfa": {
+      "post": {
+        "summary": "Enroll",
+        "operationId": "enroll_api_v1_auth_mfa_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Enrollment"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1424,6 +1773,42 @@
         ],
         "title": "Binding"
       },
+      "BulkUsers": {
+        "properties": {
+          "ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Ids"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "MANAGER",
+                  "OPERATOR",
+                  "AUDITOR",
+                  "VIEWER"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ids"
+        ],
+        "title": "BulkUsers"
+      },
       "Coordinates": {
         "properties": {
           "latitude": {
@@ -1455,6 +1840,25 @@
         },
         "type": "object",
         "title": "Coordinates"
+      },
+      "Enrollment": {
+        "properties": {
+          "password": {
+            "type": "string",
+            "maxLength": 256,
+            "title": "Password"
+          },
+          "otp": {
+            "type": "string",
+            "title": "Otp",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "password"
+        ],
+        "title": "Enrollment"
       },
       "HTTPValidationError": {
         "properties": {
@@ -1504,7 +1908,7 @@
           "new_password": {
             "type": "string",
             "maxLength": 256,
-            "minLength": 12,
+            "minLength": 8,
             "title": "New Password"
           }
         },
@@ -1515,8 +1919,356 @@
         ],
         "title": "PasswordChange"
       },
+      "Policy": {
+        "properties": {
+          "missing_sessions": {
+            "type": "integer",
+            "maximum": 3650.0,
+            "minimum": 1.0,
+            "title": "Missing Sessions",
+            "default": 3
+          },
+          "missing_days": {
+            "type": "integer",
+            "maximum": 3650.0,
+            "minimum": 1.0,
+            "title": "Missing Days",
+            "default": 30
+          },
+          "frequencies": {
+            "additionalProperties": {
+              "type": "integer",
+              "maximum": 3650.0,
+              "minimum": 1.0
+            },
+            "type": "object",
+            "title": "Frequencies",
+            "default": {}
+          },
+          "signature": {
+            "type": "boolean",
+            "title": "Signature",
+            "default": false
+          },
+          "justification": {
+            "type": "boolean",
+            "title": "Justification",
+            "default": true
+          },
+          "epc": {
+            "type": "integer",
+            "enum": [
+              0,
+              24,
+              32
+            ],
+            "title": "Epc",
+            "default": 0
+          },
+          "power": {
+            "type": "integer",
+            "maximum": 33.0,
+            "minimum": 0.0,
+            "title": "Power",
+            "default": 25
+          },
+          "rssi": {
+            "type": "integer",
+            "maximum": 0.0,
+            "minimum": -120.0,
+            "title": "Rssi",
+            "default": -120
+          },
+          "replacement": {
+            "type": "boolean",
+            "title": "Replacement",
+            "default": false
+          },
+          "channels": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object",
+            "title": "Channels",
+            "default": {}
+          },
+          "recipients": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Recipients",
+            "default": {}
+          },
+          "leads": {
+            "items": {
+              "type": "integer",
+              "enum": [
+                7,
+                15,
+                30
+              ]
+            },
+            "type": "array",
+            "title": "Leads",
+            "default": [
+              30,
+              15,
+              7
+            ]
+          },
+          "dedup": {
+            "type": "integer",
+            "maximum": 8760.0,
+            "minimum": 0.0,
+            "title": "Dedup",
+            "default": 24
+          },
+          "minimum": {
+            "type": "integer",
+            "maximum": 128.0,
+            "minimum": 8.0,
+            "title": "Minimum",
+            "default": 8
+          },
+          "password_requirements": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "upper",
+                "lower",
+                "digit",
+                "special"
+              ]
+            },
+            "type": "array",
+            "title": "Password Requirements",
+            "default": []
+          },
+          "hours": {
+            "type": "integer",
+            "maximum": 72.0,
+            "minimum": 1.0,
+            "title": "Hours",
+            "default": 8
+          },
+          "attempts": {
+            "type": "integer",
+            "maximum": 20.0,
+            "minimum": 2.0,
+            "title": "Attempts",
+            "default": 5
+          },
+          "mfa": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Mfa",
+            "default": [
+              "ADMIN"
+            ]
+          },
+          "networks": {
+            "type": "string",
+            "title": "Networks",
+            "default": ""
+          },
+          "sso": {
+            "type": "string",
+            "enum": [
+              "",
+              "OIDC"
+            ],
+            "title": "Sso",
+            "default": ""
+          },
+          "issuer": {
+            "type": "string",
+            "title": "Issuer",
+            "default": ""
+          },
+          "lists": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Lists",
+            "default": {}
+          },
+          "retention": {
+            "type": "integer",
+            "maximum": 120.0,
+            "minimum": 1.0,
+            "title": "Retention",
+            "default": 12
+          },
+          "profiles": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "type": "object"
+            },
+            "type": "object",
+            "title": "Profiles",
+            "default": {}
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "Policy"
+      },
+      "Preferences": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 160,
+            "title": "Name",
+            "default": ""
+          },
+          "phone": {
+            "type": "string",
+            "maxLength": 160,
+            "title": "Phone",
+            "default": ""
+          },
+          "job": {
+            "type": "string",
+            "maxLength": 160,
+            "title": "Job",
+            "default": ""
+          },
+          "employee": {
+            "type": "string",
+            "maxLength": 160,
+            "title": "Employee",
+            "default": ""
+          },
+          "site": {
+            "type": "string",
+            "maxLength": 160,
+            "title": "Site",
+            "default": ""
+          },
+          "home": {
+            "type": "string",
+            "enum": [
+              "home",
+              "equipment",
+              "vehicle",
+              "alert",
+              "scan_session"
+            ],
+            "title": "Home",
+            "default": "home"
+          },
+          "language": {
+            "type": "string",
+            "enum": [
+              "pt-BR",
+              "en-US",
+              "es-ES"
+            ],
+            "title": "Language",
+            "default": "pt-BR"
+          },
+          "zone": {
+            "type": "string",
+            "maxLength": 160,
+            "title": "Zone",
+            "default": "America/Sao_Paulo"
+          },
+          "limit": {
+            "type": "string",
+            "enum": [
+              "25",
+              "50",
+              "100",
+              "250"
+            ],
+            "title": "Limit",
+            "default": "25"
+          },
+          "large": {
+            "type": "boolean",
+            "title": "Large",
+            "default": false
+          },
+          "contrast": {
+            "type": "boolean",
+            "title": "Contrast",
+            "default": false
+          },
+          "shortcuts": {
+            "type": "boolean",
+            "title": "Shortcuts",
+            "default": true
+          },
+          "dense": {
+            "type": "boolean",
+            "title": "Dense",
+            "default": false
+          },
+          "remember": {
+            "type": "boolean",
+            "title": "Remember",
+            "default": true
+          },
+          "order": {
+            "items": {
+              "type": "string",
+              "maxLength": 160
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Order"
+          },
+          "hidden": {
+            "items": {
+              "type": "string",
+              "maxLength": 160
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Hidden"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "Preferences"
+      },
       "ProfileChange": {
         "properties": {
+          "preferences": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Preferences"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 254,
+                "pattern": "^[^@\\s]+@[^@\\s]+$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
           "avatar": {
             "anyOf": [
               {
@@ -1619,8 +2371,8 @@
           },
           "note": {
             "type": "string",
-            "minLength": 1,
-            "title": "Note"
+            "title": "Note",
+            "default": ""
           },
           "correct_assignment": {
             "type": "boolean",
@@ -1630,8 +2382,7 @@
         },
         "type": "object",
         "required": [
-          "status",
-          "note"
+          "status"
         ],
         "title": "Resolution"
       },
@@ -1732,6 +2483,19 @@
             "type": "string",
             "format": "date-time",
             "title": "Started At"
+          },
+          "queue_depth": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1000000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Queue Depth"
           },
           "app_version": {
             "type": "string",

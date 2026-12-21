@@ -45,6 +45,7 @@ class Session(BaseModel):
     started_at: AwareDatetime = Field(
         default_factory=lambda: datetime.now(timezone.utc)
     )
+    queue_depth: int | None = Field(None,ge=0,le=1000000)
     app_version: str = Field("1", max_length=40)
     signature: str | None = Field(None, max_length=100000)
     reads: list[Read] = Field(default_factory=list, max_length=50000)

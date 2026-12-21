@@ -166,7 +166,79 @@ class Integration(unittest.TestCase):
         self.check_hierarchy_and_positions(c,viewer,call,v)
         call("readers/" + reader["id"] + "/revoke", {})
         call("sync/sessions", s, 403)
+        self.check_administration(c, call, viewer, password)
         self.check_account_preferences(c, viewer, password, secret)
+
+    def check_administration(self, client, call, viewer, password):
+        root = "/api/v1/"
+        self.assertEqual(viewer.get(root+"admin/settings").status_code,403)
+        settings = call("admin/settings")["policy"]
+        self.assertEqual(settings["minimum"], 8)
+        settings["password_requirements"] = ["upper", "lower", "digit", "special"]
+        self.assertEqual(client.put(root+"admin/settings",json=settings).status_code,200)
+        account = dict(username="imported", email="imported@example.org", role="VIEWER")
+        for invalid in ["abcdef1!", "ABCDEF1!", "Abcdefg!", "Abcdef12", "Abcde1!"]:
+            call("records/app_user", dict(account,password=invalid),422)
+        call("admin/users/import", [dict(account,password="Abcdef12")],422)
+        self.assertEqual(viewer.put(root+"auth/password",json={
+            "current_password":password,"new_password":"Abcdef12"}).status_code,422)
+        call("admin/users/import",[dict(account,password="Abcdef1!")])
+        settings["password_requirements"] = []
+        imported = dict(code="CSV-A", name="Importada", city="São Paulo", address_line="Rua A")
+        failure = call("records/location/import",[imported,imported],409)
+        self.assertIn("Linha 3",failure["detail"])
+        self.assertEqual(call("records/location?q=CSV-A")["items"],[])
+        self.assertEqual(viewer.post(root+"records/location/import",json=[imported]).status_code,403)
+        call("records/app_user/import",[account],403)
+        call("records/location/import",[imported])
+        settings.update(epc=24, profiles={"Leitura local":{"base":["MANAGER"],"reports":["export"]}})
+        self.assertEqual(client.put(root+"admin/settings",json=settings).status_code,200)
+        call("records/tag",{"epc":"01234567"},422)
+        sites = call("records/location")["items"]
+        site = next(s["id"] for s in sites if s["code"]=="SP")
+        users = call("admin/users/import",[dict(username="local",email="local@example.org",
+            role="MANAGER",custom_role="Leitura local",scope_site=site,password=password)])
+        local = TestClient(app)
+        self.assertEqual(local.post(root+"auth/login",json=dict(username="local",password=password)).status_code,200)
+        self.assertEqual([s["id"] for s in local.get(root+"records/location").json()["items"]],[site])
+        for name in local.get(root+"schema").json()["entities"]:
+            self.assertEqual(local.get(root+"records/"+name).status_code,200,name)
+        for name in ["compliance","divergences","due","unseen","schedule","kits"]:
+            self.assertEqual(local.get(root+"reports/"+name).status_code,200,name)
+        self.assertEqual(local.get(root+"reports/compliance?download=true").status_code,403)
+        self.assertEqual(local.get(root+"notifications").status_code,200)
+        other = next(s["id"] for s in sites if s["code"]=="ES")
+        bad = local.post(root+"records/reader",json={"location_id":other,"name":"Fora","code":"OUT"})
+        self.assertEqual(bad.status_code,403)
+        reader = local.post(root+"records/reader",json={"location_id":site,"name":"Local","code":"LOCAL"})
+        self.assertEqual(reader.status_code,200)
+        local.headers["X-Device-Token"] = reader.json()["device_token"]
+        rid = reader.json()["id"]
+        ref = local.get(root+f"sync/reference?location_id={site}&reader_id={rid}")
+        self.assertEqual(ref.status_code,200)
+        self.assertEqual(local.get(root+f"sync/reference?location_id={other}&reader_id={rid}").status_code,403)
+        self.assertEqual(local.patch(root+"records/reader/"+rid,json={"location_id":other}).status_code,403)
+        zone = call("records/location_zone")["items"][0]["id"]
+        self.assertEqual(client.patch(root+"records/app_user/"+users[0]["id"],json={"scope_zone":zone}).status_code,200)
+        self.assertEqual(local.post(root+"auth/login",json=dict(username="local",password=password)).status_code,200)
+        self.assertEqual(local.get(root+"records/reader?q=LOCAL").json()["items"],[])
+        self.assertEqual(local.get(root+f"sync/reference?location_id={site}&reader_id={rid}").status_code,403)
+        self.assertEqual(local.get(root+"geolocation/search").status_code,403)
+        self.assertEqual(local.post(root+"records/location",json={}).status_code,403)
+        self.assertEqual(local.patch(root+"auth/profile",json={"preferences":{"home":"vehicle"}}).status_code,200)
+        activity = local.get(root+"auth/activity").json()
+        self.assertEqual(activity["profile"]["preferences"]["home"],"vehicle")
+        self.assertNotIn("password_hash",activity["profile"])
+        self.assertEqual(len(activity["logins"]),2)
+        call("admin/users/bulk",dict(ids=[users[0]["id"]]))
+        self.assertEqual(local.get(root+"auth/me").status_code,401)
+        secret=viewer.post(root+"auth/mfa",json={"password":password}).json()["secret"]
+        result=viewer.post(root+"auth/mfa",json={"password":password,"otp":pyotp.TOTP(secret).now()})
+        self.assertEqual(result.status_code,200)
+        self.assertEqual(viewer.post(root+"auth/login",json=dict(username="test",password=password)).status_code,401)
+        self.assertEqual(viewer.post(root+"auth/login",json=dict(username="test",password=password,
+            otp=pyotp.TOTP(secret).now())).status_code,200)
+
 
     def check_account_preferences(self, client, viewer, password, secret):
         url = "/api/v1/auth/"

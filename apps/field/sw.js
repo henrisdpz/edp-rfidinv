@@ -1,4 +1,4 @@
-const cache = "rfid-field-3";
+const cache = "rfid-field-4";
 const files = [
   "/field/",
   "/field/field.js",

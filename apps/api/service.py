@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from fastapi import HTTPException
 from psycopg.types.json import Jsonb
 
+from .controls import policy, scoped_query, require_scope
 from .database import digest, find, insert, key, one, update
 from .rules import classify
 
@@ -28,12 +29,13 @@ def device(db, uid, token, location):
     return reader["reader_id"]
 
 
-def reference(db, location):
+def reference(db, location,user=None):
     def rows(sql, *args):
-        return db.execute(sql, args).fetchall()
+        return db.execute(scoped_query(sql,user), args).fetchall()
 
     return dict(
         version=now().isoformat(),
+        signature_required=policy(db).signature,
         zones=rows(
             "SELECT public_id::text id,name FROM core.location_zone WHERE deleted_at IS NULL AND location_id=%s",
             location,
@@ -67,8 +69,10 @@ def reference(db, location):
 def alert(db, kind, code, title, **data):
     return one(
         db,
-        "SELECT alert_id FROM ops.alert WHERE dedup_key=%s AND status IN ('OPEN','ACKNOWLEDGED','IN_PROGRESS')",
-        code,
+        """SELECT alert_id FROM ops.alert WHERE dedup_key=%s AND
+            (status IN ('OPEN','ACKNOWLEDGED','IN_PROGRESS') OR
+             raised_at>now()-make_interval(hours=>%s)) ORDER BY raised_at DESC LIMIT 1""",
+        code, policy(db).dedup,
     ) or insert(db, "ops.alert", alert_type=kind, dedup_key=code, title=title, **data)
 
 
@@ -177,6 +181,11 @@ def bind(db, uid, entity, owner, reason):
         target,
     )
     if previous:
+        rules = policy(db)
+        if rules.replacement:
+            raise HTTPException(409, "Retire a tag atual antes de vincular a nova.")
+        if rules.lists.get("tag") and reason.strip() not in rules.lists["tag"].splitlines():
+            raise HTTPException(422, "Selecione um motivo de troca cadastrado.")
         if not reason.strip():
             raise HTTPException(422, "Informe o motivo da troca.")
         retire(db, previous["tag_id"], reason)
@@ -198,6 +207,11 @@ def bind(db, uid, entity, owner, reason):
 
 def process(db, user, s, token, opening=False, path_id=None):
     lock(db)
+    for entity,uid in [("location",s.location_id),("reader",s.reader_id),("vehicle",s.vehicle_id),
+                       ("location_zone",s.zone_id),("person",s.driver_person_id)]:
+        require_scope(db,user,entity,uid)
+    if user.get("scope_zone") and not s.zone_id:
+        raise HTTPException(403,"Informe a zona de acesso.")
     loc = key(db, "location", s.location_id)
     reader = device(db, s.reader_id, token, loc)
     row = one(
@@ -208,6 +222,7 @@ def process(db, user, s, token, opening=False, path_id=None):
     if path_id and (not row or row["public_id"] != path_id):
         raise HTTPException(409, "Sessão incompatível.")
     if row:
+        require_scope(db,user,"scan_session",row["public_id"])
         if row["reader_id"] != reader or row["created_by"] != user["app_user_id"]:
             raise HTTPException(403, "Sessão de outro usuário ou coletor.")
         if row["summary"]:
@@ -248,12 +263,18 @@ def process(db, user, s, token, opening=False, path_id=None):
     if opening:
         return dict(id=public)
     sid = row["session_id"]
-    ref = reference(db, loc)
+    ref = reference(db, loc,user)
+    rules = policy(db)
+    if rules.signature and not s.signature:
+        raise HTTPException(422,"Assinatura obrigatória. Atualize a referência do coletor.")
+    if rules.epc and any(len(r.epc) != rules.epc for r in s.reads):
+        raise HTTPException(422, f"O EPC deve ter {rules.epc} caracteres.")
+    s = s.model_copy(update={"reads": [r for r in s.reads if r.rssi is None or r.rssi >= rules.rssi]})
     result = classify(ref, s.model_dump(mode="json"))
     result["id"] = public
     ids = {
         t["epc"]: t["tag_id"]
-        for t in db.execute("SELECT epc,tag_id FROM rfid.tag WHERE deleted_at IS NULL")
+        for t in db.execute(scoped_query("SELECT epc,tag_id FROM rfid.tag WHERE deleted_at IS NULL",user))
     }
     assets = {
         str(e["public_id"]): e
@@ -400,7 +421,7 @@ def process(db, user, s, token, opening=False, path_id=None):
         "rfid.reader",
         "reader_id",
         reader,
-        last_sync_at=stamp,
+        last_sync_at=stamp, queue_depth=s.queue_depth,
         app_version=s.app_version,
         status="ONLINE",
     )

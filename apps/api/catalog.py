@@ -5,6 +5,7 @@ from argon2 import PasswordHasher
 from fastapi import HTTPException
 from psycopg.types.json import Jsonb
 
+from .controls import policy, scoped_table, require_scope
 from .database import catalog, digest, find, insert, key, one, tables, update
 from .service import now
 
@@ -16,7 +17,7 @@ hidden = set(
     "organization_id created_by updated_by deleted_at password_hash access_password_enc kill_password_enc api_key_hash external_subject config old_data new_data record_pk details dedup_key read_event_id antenna_id".split()
 )
 protected = set(
-    "created_at updated_at failed_login_count locked_until last_login_at mfa_enabled auth_provider last_sync_at app_version reader_type last_heartbeat_at last_ip encoded_at activated_at retired_at retired_reason read_count_total last_rssi_dbm current_tag_id current_compartment_id current_vehicle_id started_at completed_at".split()
+    "created_at updated_at failed_login_count locked_until last_login_at mfa_enabled auth_provider queue_depth last_sync_at app_version reader_type last_heartbeat_at last_ip encoded_at activated_at retired_at retired_reason read_count_total last_rssi_dbm current_tag_id current_compartment_id current_vehicle_id started_at completed_at".split()
 )
 history = set(
     "tag_binding scan_session scan_result movement equipment_assignment vehicle_location_assignment alert audit_log".split()
@@ -51,16 +52,20 @@ def fields(name, role, write=False):
     return result
 
 
-def listing(db, name, role, cursor=None, limit=100, q="", sort="asc", parent=None):
+def listing(db, name, role, cursor=None, limit=100, q="", sort="asc", parent=None, user=None):
+    user = user or {"scope_site": None}
     columns = fields(name, role)
     t = tables[name]
+    if "personal" in user.get("denied", {}).get("sensitive", []):
+        protected_data = private | {"full_name","employee_code","job_title","address_line","notes","signature"}
+        columns = {k:v for k,v in columns.items() if k not in protected_data}
     selects = ["x.public_id AS id"]
     joins = []
     for k, f in columns.items():
         if f.get("ref"):
             target = tables[f["ref"]]
             joins.append(
-                f"LEFT JOIN {target['table']} j{k} ON j{k}.{target['pk']}=x.{k}"
+                f"LEFT JOIN {scoped_table(f['ref'],user)} j{k} ON j{k}.{target['pk']}=x.{k}"
             )
             selects.append(f"j{k}.public_id AS {k}")
         else:
@@ -77,7 +82,7 @@ def listing(db, name, role, cursor=None, limit=100, q="", sort="asc", parent=Non
             raise HTTPException(422, "Filtro indisponível.")
         where.append("jsession_id.public_id=%s")
         args.append(parent)
-    sql = f"SELECT {','.join(selects)} FROM {t['table']} x {' '.join(joins)} WHERE {' AND '.join(where)}"
+    sql = f"SELECT {','.join(selects)} FROM {scoped_table(name, user)} x {' '.join(joins)} WHERE {' AND '.join(where)}"
     if q:
         sql = f"SELECT * FROM ({sql}) visible WHERE to_jsonb(visible)::text ILIKE %s"
         args.append("%" + q + "%")
@@ -95,7 +100,7 @@ def validate_zone(db, zone, location):
     if zone and not one(
         db,
         "SELECT 1 FROM core.location_zone WHERE location_zone_id=%s AND location_id=%s",
-        (zone, location),
+        zone, location,
     ):
         raise HTTPException(422, "Zona incompatível com a sede.")
 
@@ -104,15 +109,19 @@ def save(db, name, user, data, uid=None):
     if name not in catalog:
         raise HTTPException(403, "Cadastro indisponível.")
     allowed = fields(name, user["role"], True)
+    if "personal" in user.get("denied",{}).get("sensitive",[]) and set(data) & private:
+        raise HTTPException(403,"Dados pessoais protegidos.")
     if not data or set(data) - allowed.keys():
         raise HTTPException(422, "Campos inválidos ou protegidos.")
     t = tables[name]
+    require_scope(db,user,name,uid)
     old = find(db, name, uid) if uid else {}
     values = {}
     extra = {}
     for k, v in data.items():
         f = allowed[k]
         if f.get("ref"):
+            require_scope(db,user,f["ref"],v)
             v = key(db, f["ref"], v)
         elif f["type"] == "jsonb":
             v = Jsonb(v)
@@ -130,6 +139,8 @@ def save(db, name, user, data, uid=None):
             merged.get("equipment_category_id"),
         ):
             raise HTTPException(422, "Modelo incompatível com a categoria.")
+    if name=="equipment" and values.get("status") in ("LOST","RETIRED") and "loss" in user.get("denied",{}).get(name,[]):
+        raise HTTPException(403,"Baixa bloqueada.")
     if name == "equipment":
         if uid and values.get("parent_id") and one(db, """
             WITH RECURSIVE ancestors AS (
@@ -172,11 +183,29 @@ def save(db, name, user, data, uid=None):
         values["api_key_hash"] = digest(extra["device_token"])
     if name == "tag" and uid and any(merged[k] != old[k] for k in ("epc", "tid")):
         raise HTTPException(409, "Substitua a tag para alterar o EPC ou TID.")
+    if name == "tag" and values.get("epc"):
+        size = policy(db).epc
+        if size and len(values["epc"]) != size:
+            raise HTTPException(422, f"O EPC deve ter {size} caracteres.")
+    if name == "inventory_schedule" and not uid and not values.get("frequency_days"):
+        location = one(db, "SELECT type FROM core.location WHERE location_id=%s", values.get("location_id"))
+        if not location:
+            raise HTTPException(422,"Informe a sede.")
+        values["frequency_days"] = policy(db).frequencies.get(location["type"], 30)
+    if name == "reader" and not uid:
+        values.setdefault("max_tx_power_dbm", policy(db).power)
     if name == "app_user":
+        rules = policy(db)
+        validate_zone(db, merged.get("scope_zone"), merged.get("scope_site"))
+        custom = merged.get("custom_role")
+        if custom and (custom in ("ADMIN","MANAGER","OPERATOR","VIEWER","AUDITOR") or
+                       rules.profiles.get(custom, {}).get("base") != [merged.get("role")]):
+            raise HTTPException(422, "Confira o perfil base e o personalizado.")
+        if merged.get("role") == "ADMIN" and (custom or merged.get("scope_site")):
+            raise HTTPException(422, "Administradores precisam de acesso global.")
         password = values.pop("password", None)
         if not uid or password:
-            if not isinstance(password, str) or not 12 <= len(password) <= 256:
-                raise HTTPException(422, "Senha de 12 a 256 caracteres.")
+            rules.validate_password(password)
             values["password_hash"] = hasher.hash(password)
         if (
             uid
@@ -188,17 +217,21 @@ def save(db, name, user, data, uid=None):
             )
         if merged.get("role") == "SERVICE":
             raise HTTPException(422, "Perfil reservado.")
-        if merged.get("role") == "ADMIN" and old.get("role") != "ADMIN":
+        if (merged.get("role","VIEWER") in rules.mfa or merged.get("role") == "ADMIN") and not old.get("otp_secret"):
             extra["otp_secret"] = pyotp.random_base32()
             values.update(otp_secret=extra["otp_secret"], mfa_enabled=True)
         if uid and (
-            password or merged["role"] != old["role"] or not merged["is_active"]
+            any(k in values for k in ("scope_site","scope_zone","custom_role")) or password or merged["role"] != old["role"] or not merged["is_active"]
         ):
             db.execute(
                 "DELETE FROM core.login_session WHERE app_user_id=%s",
                 (old["app_user_id"],),
             )
     if name == "maintenance_order":
+        if values.get("custom_type") and values["custom_type"] != old.get("custom_type") and values["custom_type"] not in policy(db).lists.get("maintenance","").splitlines():
+            raise HTTPException(422,"Tipo de manutenção não cadastrado.")
+        if merged.get("status") == "COMPLETED" and "approve" in user.get("denied",{}).get(name,[]):
+            raise HTTPException(403,"Aprovação de manutenção bloqueada.")
         if merged.get("status") == "IN_PROGRESS" and not old.get("started_at"):
             values["started_at"] = now()
         if merged.get("status") == "COMPLETED" and not old.get("completed_at"):
@@ -229,4 +262,5 @@ def save(db, name, user, data, uid=None):
             location_id=row["base_location_id"],
             valid_from=now(),
         )
+    require_scope(db,user,name,row["public_id"])
     return dict(id=row["public_id"], **extra)

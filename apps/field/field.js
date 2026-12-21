@@ -133,7 +133,7 @@ function setup() {
  <form class="stack card"><label>Conferência<select name="session_type" required>${options(Object.entries(types))}</select></label><label id="vehicle">Veículo<select name="vehicle_id">${options(pairs(ref.vehicles, "plate"))}</select></label>
  <label>Zona<select name="zone_id">${options(pairs(ref.zones), "", "Todas")}</select></label>
  <label id="include">Incluir veículos estacionados<select name="include_vehicles"><option value="">Não</option><option value="yes">Sim</option></select></label>
- <label>Motorista<select name="driver_person_id">${options(pairs(ref.drivers))}</select></label>
+ <label>Motorista<select name="driver_person_id" ${ref.signature_required?"required":""}>${options(pairs(ref.drivers))}</select></label>
  <button class="primary">Iniciar conferência</button></form>`;
   $("#config").onclick = () =>
     state.queue.length
@@ -319,7 +319,7 @@ async function sync() {
   try {
     while (state.queue.length) {
       const { s, rows, kit } = state.queue[0];
-      const result = await api("sync/sessions", s, "POST", state.token);
+      const result = await api("sync/sessions", {...s,queue_depth:state.queue.length-1}, "POST", state.token);
       const changes = [];
       const map = (list) =>
         new Map(list.map((x) => [x.epc || x.equipment_id, x.result_status]));

@@ -36,7 +36,15 @@ services:
     <<: *service
     environment:
       <<: *environment
+      RFID_BACKUP_DIR: /srv/backups
+      RFID_OIDC_ISSUER: ${RFID_OIDC_ISSUER:-}
+      RFID_OIDC_CLIENT_ID: ${RFID_OIDC_CLIENT_ID:-}
+      RFID_OIDC_SECRET: ${RFID_OIDC_SECRET:-}
+      RFID_OIDC_SESSION_KEY: ${RFID_OIDC_SESSION_KEY:-}
+      RFID_OIDC_CALLBACK: ${RFID_OIDC_CALLBACK:-}
       RFID_HTTPS: ${RFID_HTTPS:-0}
+    volumes:
+      - backups:/srv/backups
     ports:
       - "127.0.0.1:8080:8000"
   worker:
@@ -45,3 +53,4 @@ services:
     restart: unless-stopped
 volumes:
   inventory: {}
+  backups: {}

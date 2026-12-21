@@ -32,7 +32,10 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException as WebError
 
-from . import positions
+from starlette.responses import RedirectResponse
+from . import positions, integrations
+from .controls import Preferences, Policy, policy, check_access, scoped_table, ROLES, scoped_query, require_scope, LOCAL_CATALOG
+from psycopg.types.json import Jsonb
 from .catalog import fields, hasher, history, listing, save
 from .database import (
     catalog,
@@ -51,6 +54,7 @@ from .rules import Session
 from .service import assign, bind, device, lock, now, process, reference, retire
 
 app = FastAPI(title="SmartTrack RFID", version="1.0")
+oidc = integrations.register_oidc(app)
 api = APIRouter(prefix="/api/v1")
 metrics = Counter()
 rates = defaultdict(int)
@@ -149,6 +153,9 @@ def account(request: Request, db=Depends(connection, scope="function")):
         "SELECT set_config('app.actor',%s,true),set_config('app.request',%s,true)",
         (str(u["app_user_id"]), request.state.rid),
     )
+    rules = policy(db)
+    rules.check_ip(request)
+    check_access(request, u, rules)
     return u
 
 
@@ -173,20 +180,23 @@ class Login(BaseModel):
 def identity(u):
     return dict(
         id=u["public_id"], username=u["username"], role=u["role"],
-        avatar=u["avatar"], theme=u["theme"],
+        avatar=u["avatar"], theme=u["theme"], preferences=u["preferences"],
+        email=u["email"], mfa_enabled=u["mfa_enabled"], scoped=bool(u["scope_site"]),
     )
 
 
 def issue(db, u, response):
     token = secrets.token_urlsafe(40)
-    insert(db, "core.login_session", digest=digest(token), app_user_id=u["app_user_id"])
+    hours = policy(db).hours
+    insert(db, "core.login_session", digest=digest(token), app_user_id=u["app_user_id"],
+           expires_at=now()+timedelta(hours=hours))
     response.set_cookie(
         "rfid_session",
         token,
         httponly=True,
         samesite="strict",
         secure=os.getenv("RFID_HTTPS") == "1",
-        max_age=28800,
+        max_age=hours*3600,
     )
     return identity(u)
 
@@ -200,24 +210,27 @@ def password_matches(user, password):
 
 def record_auth_failure(db, user):
     count = user["failed_login_count"] + 1
+    attempts = policy(db).attempts
     update(
         db, "core.app_user", "app_user_id", user["app_user_id"],
-        failed_login_count=count % 5,
-        locked_until=now() + timedelta(minutes=15) if count >= 5 else None,
+        failed_login_count=count % attempts,
+        locked_until=now() + timedelta(minutes=15) if count >= attempts else None,
     )
     db.commit()
 
 
 @api.post("/auth/login")
-def login(data: Login, response: Response, db=Depends(connection, scope="function")):
+def login(data: Login, request: Request, response: Response, db=Depends(connection, scope="function")):
     u = one(
         db,
         "SELECT * FROM core.app_user WHERE username=%s AND is_active AND deleted_at IS NULL FOR UPDATE",
         data.username,
     )
+    rules = policy(db)
+    rules.check_ip(request)
     if u and (not u["locked_until"] or u["locked_until"] <= now()):
         if password_matches(u, data.password) and (
-            u["role"] != "ADMIN"
+            (not u["mfa_enabled"] and u["role"] not in rules.mfa and u["role"] != "ADMIN")
             or (
                 u["otp_secret"]
                 and pyotp.TOTP(u["otp_secret"]).verify(data.otp, valid_window=1)
@@ -232,9 +245,44 @@ def login(data: Login, response: Response, db=Depends(connection, scope="functio
                 locked_until=None,
                 last_login_at=now(),
             )
+            insert(db, "core.login_history", app_user_id=u["app_user_id"])
             return issue(db, u, response)
         record_auth_failure(db, u)
     raise HTTPException(401, "Credenciais inválidas ou conta bloqueada.")
+
+
+@api.get("/auth/provider")
+def provider(db=Depends(connection,scope="function")):
+    return {"enabled":integrations.enabled(oidc, policy(db))}
+
+
+@api.get("/auth/oidc")
+async def corporate(request: Request, db=Depends(connection,scope="function")):
+    rules = policy(db)
+    rules.check_ip(request)
+    if not integrations.enabled(oidc, rules):
+        raise HTTPException(404,"SSO indisponível.")
+    return await oidc.authorize_redirect(request, os.environ["RFID_OIDC_CALLBACK"])
+
+
+@api.get("/auth/oidc/callback")
+async def callback(request: Request, db=Depends(connection,scope="function")):
+    rules = policy(db)
+    rules.check_ip(request)
+    if not integrations.enabled(oidc, rules):
+        raise HTTPException(404,"SSO indisponível.")
+    sub, mfa = await integrations.subject(oidc,request,rules)
+    u = one(db, """SELECT * FROM core.app_user WHERE external_subject=%s AND auth_provider=%s
+             AND is_active AND deleted_at IS NULL AND (locked_until IS NULL OR locked_until<=now())
+             FOR UPDATE""", sub, rules.issuer)
+    if not u or ((u["mfa_enabled"] or u["role"] in rules.mfa) and not mfa):
+        raise HTTPException(403,"Confira o vínculo da conta e o MFA corporativo.")
+    uid = u["app_user_id"]
+    update(db,"core.app_user","app_user_id",uid,failed_login_count=0,last_login_at=now())
+    insert(db,"core.login_history",app_user_id=uid)
+    response = RedirectResponse("/",status_code=303)
+    issue(db,u,response)
+    return response
 
 
 @api.get("/auth/me")
@@ -244,7 +292,7 @@ def me(u=Depends(account)):
 
 class PasswordChange(BaseModel):
     current_password: str = Field(min_length=1, max_length=256)
-    new_password: str = Field(min_length=12, max_length=256)
+    new_password: str = Field(min_length=8, max_length=256)
 
 
 @api.put("/auth/password")
@@ -264,6 +312,7 @@ def change_password(
     if not password_matches(user, data.current_password):
         record_auth_failure(db, user)
         raise HTTPException(403, "A senha atual está incorreta.")
+    policy(db).validate_password(data.new_password)
     if data.current_password == data.new_password:
         raise HTTPException(422, "Escolha uma senha diferente da atual.")
     user = update(
@@ -276,6 +325,8 @@ def change_password(
 
 class ProfileChange(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    preferences: Preferences | None = None
+    email: str | None = Field(None, pattern=r"^[^@\s]+@[^@\s]+$", max_length=254)
     avatar: str | None = Field(default=None, max_length=350_000)
     theme: Literal["light", "dark"] | None = None
 
@@ -304,6 +355,11 @@ def change_profile(data: ProfileChange, u=Depends(account), db=Depends(connectio
     changes = data.model_dump(exclude_unset=True)
     if not changes or ("theme" in changes and data.theme is None):
         raise HTTPException(422, "Informe a foto ou um tema válido.")
+    if "preferences" in changes:
+        if data.preferences is None:
+            raise HTTPException(422, "Preferências inválidas.")
+        row = one(db,"SELECT preferences FROM core.app_user WHERE app_user_id=%s FOR UPDATE",u["app_user_id"])
+        changes["preferences"] = Jsonb({**row["preferences"], **changes["preferences"]})
     if data.avatar is not None:
         validate_avatar(data.avatar)
     return identity(update(db, "core.app_user", "app_user_id", u["app_user_id"], **changes))
@@ -342,19 +398,23 @@ def stats(u=Depends(manager)):
 
 
 @api.get("/schema")
-def metadata(u=Depends(account)):
+def metadata(u=Depends(account), db=Depends(connection, scope="function")):
+    rules = policy(db)
     names = catalog | history
     if u["role"] != "ADMIN":
         names = names - {"app_user"}
     if u["role"] not in ("ADMIN", "AUDITOR"):
         names = names - {"audit_log"}
     return dict(
-        enums=schema["enums"],
+        password_policy=dict(minimum=rules.minimum, hint=rules.password_hint()),
+        denied=u.get("denied", {}),
+        lists=rules.lists, justification=rules.justification,
+        enums={**schema["enums"], "custom_type":{v:v for v in rules.lists.get("maintenance","").splitlines()}, "custom_role": {k:k for k in rules.profiles if k not in ROLES} if u["role"]=="ADMIN" else {}},
         entities={
             n: dict(
                 columns=fields(n, u["role"]),
                 form=fields(n, u["role"], True)
-                if n in catalog and u["role"] in ("ADMIN", "MANAGER")
+                if (not u["scope_site"] or n in LOCAL_CATALOG) and n in catalog and u["role"] in ("ADMIN", "MANAGER")
                 else {},
             )
             for n in sorted(names)
@@ -373,13 +433,14 @@ def records(
     u=Depends(account),
     db=Depends(connection, scope="function"),
 ):
-    return listing(db, name, u["role"], cursor, limit, q, sort, session_id)
+    return listing(db, name, u["role"], cursor, limit, q, sort, session_id, u)
 
 
 @api.post("/records/{name}")
 def create(name: str, data: dict, u=Depends(manager), db=Depends(connection, scope="function")):
     lock(db)
     vehicle = data.pop("initial_vehicle_id", None) if name == "equipment" else None
+    require_scope(db,u,"vehicle",vehicle)
     created = save(db, name, u, data)
     if vehicle:
         assign(db, created["id"], vehicle, reason="Cadastro na hierarquia")
@@ -396,6 +457,8 @@ def edit(name: str, uid: UUID, data: dict, u=Depends(manager), db=Depends(connec
 def archive(name: str, uid: UUID, u=Depends(manager), db=Depends(connection, scope="function")):
     lock(db)
     fields(name, u["role"])
+    if name=="equipment" and "loss" in u.get("denied",{}).get(name,[]):
+        raise HTTPException(403,"Baixa bloqueada.")
     if name not in catalog or name == "tag" or uid == u["public_id"]:
         raise HTTPException(409, "Registro protegido.")
     row = find(db, name, uid)
@@ -425,17 +488,39 @@ def bulk(data: list[dict], u=Depends(manager), db=Depends(connection, scope="fun
     return [save(db, "tag", u, item) for item in data]
 
 
+MASTER_IMPORTS = {
+    "location", "location_zone", "vehicle_compartment", "person", "supplier",
+    "equipment_category", "equipment_model", "equipment_kit", "equipment_kit_item",
+}
+
+
+@api.post("/records/{name}/import")
+def import_catalog(
+    name: str,
+    data: list[dict] = Body(min_length=1, max_length=1000),
+    u=Depends(manager),
+    db=Depends(connection, scope="function"),
+):
+    if name not in MASTER_IMPORTS:
+        raise HTTPException(403, "Importação indisponível para este cadastro.")
+    return import_batch(db, name, u, data)
+
+
 @api.post("/readers/import")
 def import_readers(
     data: list[dict] = Body(min_length=1, max_length=1000),
     u=Depends(manager),
     db=Depends(connection, scope="function"),
 ):
+    return import_batch(db, "reader", u, data)
+
+
+def import_batch(db, name, u, data):
     lock(db)
     created = []
     for line, row in enumerate(data, start=2):
         try:
-            created.append(save(db, "reader", u, row))
+            created.append(save(db, name, u, row))
         except HTTPException as exc:
             raise HTTPException(exc.status_code, f"Linha {line}: {exc.detail}") from exc
         except (psycopg.IntegrityError, psycopg.DataError) as exc:
@@ -510,10 +595,12 @@ def package(
     u=Depends(operator),
     db=Depends(connection, scope="function"),
 ):
+    require_scope(db,u,"location",location_id)
+    require_scope(db,u,"reader",reader_id)
     loc = key(db, "location", location_id)
     rid = device(db, reader_id, x_device_token, loc)
     update(db, "rfid.reader", "reader_id", rid, last_sync_at=now(), app_version="1")
-    return reference(db, loc)
+    return reference(db, loc,u)
 
 
 @api.post("/sessions")
@@ -549,6 +636,7 @@ def close(
 
 @api.get("/sessions/{uid}")
 def detail(uid: UUID, u=Depends(account), db=Depends(connection, scope="function")):
+    require_scope(db,u,"scan_session",uid)
     row = find(db, "scan_session", uid)
     return dict(
         id=uid,
@@ -566,6 +654,8 @@ class Signature(BaseModel):
 @api.post("/sessions/{uid}/sign")
 def sign(uid: UUID, data: Signature, u=Depends(operator), db=Depends(connection, scope="function")):
     lock(db)
+    require_scope(db,u,"scan_session",uid)
+    require_scope(db,u,"person",data.driver_person_id)
     s = find(db, "scan_session", uid)
     if s["signed_at"] or s["created_by"] != u["app_user_id"] or not s["ended_at"]:
         raise HTTPException(409, "Assinatura indisponível.")
@@ -584,7 +674,7 @@ def sign(uid: UUID, data: Signature, u=Depends(operator), db=Depends(connection,
 
 class Resolution(BaseModel):
     status: Literal["ACKNOWLEDGED", "RESOLVED", "IGNORED", "ESCALATED"]
-    note: str = Field(min_length=1)
+    note: str = ""
     correct_assignment: bool = False
 
 
@@ -592,7 +682,15 @@ class Resolution(BaseModel):
 def resolve(uid: UUID, data: Resolution, u=Depends(manager), db=Depends(connection, scope="function")):
     lock(db)
     r = find(db, "scan_result", uid)
-    if not data.note.strip() or r["resolution_status"] in ("IGNORED", "RESOLVED"):
+    rules = policy(db)
+    if data.status != "IGNORED" and "resolve" in u.get("denied", {}).get("scan_result", []):
+        raise HTTPException(403, "Sem permissão para resolver.")
+    if data.status == "IGNORED":
+        if "ignore" in u.get("denied", {}).get("scan_result", []):
+            raise HTTPException(403, "Sem permissão para ignorar.")
+        if rules.lists.get("ignore") and data.note and data.note.strip() not in rules.lists["ignore"].splitlines():
+            raise HTTPException(422, "Use um motivo cadastrado.")
+    if (not data.note.strip() and (rules.justification or data.status != "IGNORED")) or r["resolution_status"] in ("IGNORED", "RESOLVED"):
         raise HTTPException(409, "Confira a justificativa e a situação da divergência.")
     if data.correct_assignment:
         if (
@@ -637,7 +735,7 @@ def change_alert(
 ):
     lock(db)
     find(db, "alert", uid)
-    if data.status not in ("ACKNOWLEDGED", "RESOLVED"):
+    if not data.note.strip() or data.status not in ("ACKNOWLEDGED", "RESOLVED"):
         raise HTTPException(422, "Situação inválida.")
     prefix = "acknowledged" if data.status == "ACKNOWLEDGED" else "resolved"
     update(
@@ -666,8 +764,12 @@ SELECT e.public_id id,e.asset_tag,e.name,e.last_seen_at,g.streak,g.since,
 
 
 @api.post("/equipment/{uid}/confirm-loss")
-def loss(uid: UUID, u=Depends(manager), db=Depends(connection, scope="function")):
+def loss(uid: UUID, data: dict | None = None, u=Depends(manager), db=Depends(connection, scope="function")):
     lock(db)
+    reason = (data or {}).get("reason")
+    reasons = policy(db).lists.get("loss","").splitlines()
+    if reasons and reason not in reasons:
+        raise HTTPException(422,"Informe o motivo de baixa.")
     if not one(db, f"SELECT 1 FROM ({UNSEEN}) x WHERE suspect AND id=%s", uid):
         raise HTTPException(409, "Critério de perda ainda não atendido.")
     e = find(db, "equipment", uid)
@@ -690,7 +792,7 @@ def loss(uid: UUID, u=Depends(manager), db=Depends(connection, scope="function")
         db,
         "ops.movement",
         equipment_id=e["equipment_id"],
-        movement_type="LOSS",
+        movement_type="LOSS", notes=reason,
         occurred_at=now(),
         from_vehicle_id=e["current_vehicle_id"],
     )
@@ -698,17 +800,17 @@ def loss(uid: UUID, u=Depends(manager), db=Depends(connection, scope="function")
 
 REPORTS = {
     "unseen": UNSEEN,
-    "compliance": """SELECT s.public_id id,l.name,v.plate,s.session_type,s.ended_at,s.expected_count,s.found_count,
-        s.missing_count,s.extra_count,s.unknown_count,s.is_compliant FROM rfid.scan_session s JOIN core.location l USING(location_id)
+    "compliance": """SELECT s.public_id id,l.public_id site_id,l.name,v.plate,s.session_type,s.ended_at,s.expected_count,s.found_count,
+        s.missing_count,s.extra_count,s.unknown_count,s.signed_at,s.is_compliant FROM rfid.scan_session s JOIN core.location l USING(location_id)
         LEFT JOIN core.vehicle v USING(vehicle_id) WHERE ended_at IS NOT NULL ORDER BY ended_at DESC""",
-    "divergences": """SELECT r.public_id id,s.public_id session_id,e.asset_tag,r.epc,r.result_status,r.resolution_status,s.ended_at
-        FROM rfid.scan_result r JOIN rfid.scan_session s USING(session_id) LEFT JOIN core.equipment e USING(equipment_id)
+    "divergences": """SELECT r.public_id id,s.public_id session_id,l.public_id site_id,e.asset_tag,r.epc,r.result_status,r.resolution_status,s.ended_at
+        FROM rfid.scan_result r JOIN rfid.scan_session s USING(session_id) JOIN core.location l USING(location_id) LEFT JOIN core.equipment e USING(equipment_id)
         WHERE result_status<>'OK' ORDER BY s.ended_at DESC""",
     "due": " UNION ALL ".join(
         f"SELECT public_id id,asset_tag,name,'{kind}' alert_type,{col} due_on FROM core.equipment WHERE deleted_at IS NULL AND {col}<={TODAY}+30"
         for col, kind in DUE.items()
     ),
-    "schedule": f"""SELECT i.public_id id,l.name,z.name zone,i.next_due_on,i.next_due_on<{TODAY} overdue
+    "schedule": f"""SELECT i.public_id id,l.public_id site_id,l.name,z.name zone,i.next_due_on,i.next_due_on<{TODAY} overdue
         FROM ops.inventory_schedule i JOIN core.location l USING(location_id)
         LEFT JOIN core.location_zone z ON z.location_zone_id=i.zone_id WHERE i.deleted_at IS NULL ORDER BY i.next_due_on""",
     "kits": """SELECT v.plate,coalesce(m.model_name,c.name) name,i.quantity_required,
@@ -726,9 +828,17 @@ REPORTS = {
 def report(
     name: str, download: bool = False, u=Depends(account), db=Depends(connection, scope="function")
 ):
+    denied = u.get("denied",{})
+    if download and "export" in denied.get("reports",[]):
+        raise HTTPException(403, "Exportação bloqueada.")
+    related = {"compliance":["scan_session","vehicle","location"],"divergences":["scan_session","equipment"],
+               "due":["equipment"],"unseen":["equipment","scan_session"],"kits":["equipment","vehicle"],"schedule":["location"]}
+    if any("view" in denied.get(k,[]) for k in related.get(name,[])):
+        raise HTTPException(403, "Consulta bloqueada.")
     if name not in REPORTS:
         raise HTTPException(404, "Relatório indisponível.")
-    cur = db.execute(REPORTS[name])
+    sql = REPORTS[name]
+    cur = db.execute(scoped_query(sql,u))
     if not download:
         return cur.fetchall()
     buf = io.StringIO()
@@ -763,6 +873,136 @@ def position_history(uid: UUID, u=Depends(account), db=Depends(connection, scope
 @api.post("/geolocation/assets/{uid}/readings", status_code=201)
 def position_reading(uid: UUID, data: positions.Coordinates, u=Depends(operator), db=Depends(connection, scope="function")):
     return positions.record(db, uid, data, u["app_user_id"])
+
+
+@api.get("/notifications")
+def notifications(u=Depends(account), db=Depends(connection,scope="function")):
+    rules = policy(db)
+    alerts = scoped_table("alert",u)
+    rows = db.execute(f"""SELECT a.public_id id,a.alert_type,a.severity,l.public_id site
+        FROM {alerts} a LEFT JOIN core.equipment e USING(equipment_id)
+        LEFT JOIN core.location l ON l.location_id=coalesce(a.location_id,e.current_location_id,e.home_location_id)
+        WHERE a.status IN ('OPEN','ACKNOWLEDGED','IN_PROGRESS') ORDER BY a.raised_at DESC""")
+    ids = []
+    for row in rows:
+        channels = rules.channels.get(row["alert_type"])
+        recipients = rules.recipients.get(str(row["site"]))
+        if channels is not None and row["severity"] not in channels:
+            continue
+        if not recipients or str(u["public_id"]) in recipients.split(","):
+            ids.append(row["id"])
+    return ids
+
+
+def admin(u=Depends(account)):
+    if u["role"] != "ADMIN":
+        raise HTTPException(403, "Acesso administrativo necessário.")
+    return u
+
+
+@api.get("/admin/settings")
+def settings(u=Depends(admin), db=Depends(connection, scope="function")):
+    health = one(db, """SELECT last_job_at,
+        (SELECT count(*) FROM rfid.scan_session WHERE ended_at IS NULL) open_sessions
+        FROM core.organization""")
+    queue = one(db,"SELECT sum(queue_depth) total FROM rfid.reader WHERE is_active AND deleted_at IS NULL")
+    return dict(policy=policy(db), version=app.version, queue=queue["total"],
+                oidc_issuer=os.getenv("RFID_OIDC_ISSUER") if oidc else None,
+                backup=integrations.backup_available(), **health)
+
+
+@api.post("/admin/backup")
+def backup(u=Depends(admin),db=Depends(connection,scope="function")):
+    return integrations.backup(db)
+
+
+@api.put("/admin/settings")
+def configure(data: Policy, request: Request, u=Depends(admin), db=Depends(connection, scope="function")):
+    lock(db)
+    data.check_ip(request)
+    if data.sso and not integrations.enabled(oidc,data):
+        raise HTTPException(422,"Configure o provedor OIDC no servidor.")
+    if "ADMIN" not in data.mfa or any(role not in ROLES for role in data.mfa):
+        raise HTTPException(422, "MFA obrigatório para administradores.")
+    if one(db, """SELECT 1 FROM core.app_user WHERE is_active AND deleted_at IS NULL
+               AND role::text=ANY(%s) AND otp_secret IS NULL""", data.mfa):
+        raise HTTPException(409, "Ative o MFA nas contas desses perfis antes de torná-lo obrigatório.")
+    for row in db.execute("SELECT DISTINCT role,custom_role FROM core.app_user WHERE custom_role IS NOT NULL AND deleted_at IS NULL"):
+        if data.profiles.get(row["custom_role"], {}).get("base") != [row["role"]]:
+            raise HTTPException(409, "Perfil personalizado em uso.")
+    db.execute("UPDATE core.organization SET settings=settings || %s", (Jsonb(data.model_dump()),))
+    return data
+
+
+@api.post("/admin/users/import")
+def import_users(data: list[dict] = Body(min_length=1, max_length=200), u=Depends(admin), db=Depends(connection, scope="function")):
+    lock(db)
+    result = []
+    for line, item in enumerate(data, 2):
+        if item.get("role", "VIEWER") not in ROLES[1:] or item.get("role","VIEWER") in policy(db).mfa:
+            raise HTTPException(422, f"Linha {line}. Cadastre perfis com MFA individualmente.")
+        result.append(save(db, "app_user", u, item))
+    return result
+
+
+class BulkUsers(BaseModel):
+    ids: list[UUID] = Field(min_length=1, max_length=500)
+    role: Literal["MANAGER", "OPERATOR", "AUDITOR", "VIEWER"] | None = None
+
+
+@api.post("/admin/users/bulk")
+def bulk_users(data: BulkUsers, u=Depends(admin), db=Depends(connection, scope="function")):
+    lock(db)
+    for uid in set(data.ids):
+        values = dict(role=data.role, custom_role=None) if data.role else dict(is_active=False)
+        if save(db, "app_user", u, values, uid).get("otp_secret"):
+            raise HTTPException(409, "Configure o MFA individualmente.")
+    return {"count": len(set(data.ids))}
+
+
+@api.get("/auth/activity")
+def activity(u=Depends(account), db=Depends(connection, scope="function")):
+    def rows(sql):
+        return db.execute(sql, (u["app_user_id"],)).fetchall()
+    person = one(db, """SELECT public_id,full_name,email,phone,employee_code,job_title,document_id,license_number,
+                 license_category,license_expires_on FROM core.person WHERE person_id=%s""",u["person_id"])
+    return dict(profile=identity(u), person=person,
+        sessions=rows("SELECT started_at,expires_at FROM core.login_session WHERE app_user_id=%s AND expires_at>now() ORDER BY started_at DESC"),
+        logins=rows("SELECT logged_at FROM core.login_history WHERE app_user_id=%s ORDER BY logged_at DESC"),
+        actions=rows("SELECT changed_at,table_name,action,record_pk FROM audit.audit_log WHERE changed_by=%s ORDER BY changed_at DESC"))
+
+
+@api.post("/auth/end-all")
+def end_all(u=Depends(account), db=Depends(connection, scope="function")):
+    db.execute("DELETE FROM core.login_session WHERE app_user_id=%s", (u["app_user_id"],))
+    return {"ok": True}
+
+
+class Enrollment(BaseModel):
+    password: str = Field(max_length=256)
+    otp: str = ""
+
+
+@api.post("/auth/mfa")
+def enroll(data: Enrollment, u=Depends(account), db=Depends(connection, scope="function")):
+    uid = u["app_user_id"]
+    row = one(db, "SELECT * FROM core.app_user WHERE app_user_id=%s FOR UPDATE", uid)
+    if row["mfa_enabled"] or (row["locked_until"] and row["locked_until"] > now()):
+        raise HTTPException(409, "MFA já ativo ou conta bloqueada.")
+    if not password_matches(row, data.password):
+        record_auth_failure(db, row)
+        raise HTTPException(403, "Senha incorreta.")
+    if not data.otp:
+        secret = pyotp.random_base32()
+        update(db, "core.app_user", "app_user_id", uid, pending_otp=secret)
+        return dict(secret=secret)
+    if not row["pending_otp"] or not pyotp.TOTP(row["pending_otp"]).verify(data.otp, valid_window=1):
+        record_auth_failure(db, row)
+        raise HTTPException(422, "Código inválido.")
+    update(db, "core.app_user", "app_user_id", uid, otp_secret=row["pending_otp"],
+           pending_otp=None, mfa_enabled=True, failed_login_count=0)
+    return end_all(u, db)
+
 
 
 app.include_router(api)

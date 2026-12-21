@@ -1,14 +1,4 @@
-import {
-  $,
-  esc,
-  api,
-  all,
-  formData,
-  options,
-  notice,
-  results,
-  types,
-} from "../../../apps/web/common.js";
+import { $, esc, api, all, formData, options, notice, results, types } from "../../../apps/web/common.js";
 export const groups = {
   "Visão geral": {
     home: "Dashboard",
@@ -23,6 +13,7 @@ export const groups = {
     inventory_schedule: "Agenda",
     cadastros: "Cadastro",
     reports: "Relatórios",
+    account: "Minha conta",
     settings: "Configurações",
     app_user: "Usuários e permissões",
   },
@@ -58,9 +49,14 @@ export const groups = {
 export const names = Object.assign({}, ...Object.values(groups));
 
 export const registryGroups = {
-  "Estrutura": ["location", "location_zone", "vehicle_compartment"],
+  Estrutura: ["location", "location_zone", "vehicle_compartment"],
   "Pessoas e fornecedores": ["person", "supplier"],
-  "Catálogo de equipamentos": ["equipment_category", "equipment_model", "equipment_kit", "equipment_kit_item"],
+  "Catálogo de equipamentos": [
+    "equipment_category",
+    "equipment_model",
+    "equipment_kit",
+    "equipment_kit_item",
+  ],
   "Infraestrutura RFID": ["tag", "reader"],
 };
 
@@ -122,26 +118,15 @@ dialog.addEventListener("close", () => document.body.append($("#notice")));
 export function controller(user, meta, page, refresh) {
   const refs = {},
     lookup = {};
-  const translations = Object.assign(
-    {},
-    ...Object.values(meta.enums),
-    results,
-    types,
-    { INVENTORY_OVERDUE: "Inventário atrasado" },
-  );
-  const admin = () => ["ADMIN", "MANAGER"].includes(user.role);
+  const translations = Object.assign({}, ...Object.values(meta.enums), results, types, {
+    INVENTORY_OVERDUE: "Inventário atrasado",
+  });
+  const admin = () => !user.scoped && ["ADMIN", "MANAGER"].includes(user.role);
   function label(r) {
     return (
       [
         r.asset_tag || r.code || r.fleet_code,
-        r.name ||
-          r.plate ||
-          r.model_name ||
-          r.full_name ||
-          r.username ||
-          r.epc ||
-          r.order_number ||
-          r.title,
+        r.name || r.plate || r.model_name || r.full_name || r.username || r.epc || r.order_number || r.title,
       ]
         .filter(Boolean)
         .join(" · ") || r.id
@@ -153,11 +138,14 @@ export function controller(user, meta, page, refresh) {
   }
   async function loadRefs(fields) {
     await Promise.all(
-      [...new Set(fields.filter((x) => x && !refs[x] && meta.entities[x]))].map(
-        async (n) => {
+      [...new Set(fields.filter((x) => x && !refs[x] && meta.entities[x]))].map(async (n) => {
+        try {
           register(n, await all(n));
-        },
-      ),
+        } catch (e) {
+          if (e.status === 403) register(n, []);
+          else throw e;
+        }
+      }),
     );
   }
   function value(x) {
@@ -165,30 +153,42 @@ export function controller(user, meta, page, refresh) {
     if (typeof x === "boolean") return x ? "Sim" : "Não";
     if (typeof x === "object") return JSON.stringify(x);
     if (/^\d{4}-\d\d-\d\dT/.test(x))
-      return new Date(x).toLocaleString("pt-BR", {
-        timeZone: "America/Sao_Paulo",
+      return new Date(x).toLocaleString(user.preferences?.language || "pt-BR", {
+        timeZone: user.preferences?.zone || "America/Sao_Paulo",
       });
     if (/^\d{4}-\d\d-\d\d$/.test(x)) return x.split("-").reverse().join("/");
     return lookup[x] || translations[x] || x;
   }
-  function table(rows, action = false, entity = page) {
-    if (!rows.length)
-      return '<div class="card muted">Nenhum registro encontrado.</div>';
+  function table(rows, action = false, entity = page, hidden = []) {
+    if (!rows.length) return '<div class="card muted">Nenhum registro encontrado.</div>';
     const preferred =
-      entity === "equipment"
+      entity === "app_user"
         ? [
-            "asset_tag",
-            "name",
-            "category",
-            "manufacturer",
-            "parent_id",
-            "location",
-            "current_vehicle_id",
-            "status",
+            "username",
+            "role",
+            "custom_role",
+            "scope_site",
+            "scope_zone",
+            "is_active",
+            "mfa_enabled",
+            "last_login_at",
           ]
-        : [];
+        : entity === "reader"
+          ? ["code", "name", "location_id", "last_sync_at", "app_version", "queue_depth", "is_active"]
+          : entity === "equipment"
+            ? [
+                "asset_tag",
+                "name",
+                "category",
+                "manufacturer",
+                "parent_id",
+                "location",
+                "current_vehicle_id",
+                "status",
+              ]
+            : [];
     const keys = [...new Set([...preferred, ...Object.keys(rows[0])])].filter(
-      (k) => k !== "id" && rows.some((r) => r[k] != null),
+      (k) => k !== "id" && !hidden.includes(k) && (k === "last_login_at" || rows.some((r) => r[k] != null)),
     );
     const cols = meta.entities[entity]?.columns || {};
     return `<div class="scroll"><table><thead><tr>${action ? "<th>Ações</th>" : ""}${keys.map((k) => `<th>${esc(labels[k] || cols[k]?.label || k)}</th>`).join("")}</tr></thead><tbody>${rows.map((row, i) => `<tr>${action ? `<td><button data-i="${i}">Abrir</button></td>` : ""}${keys.map((k) => `<td title="${esc(value(row[k]))}">${esc(value(row[k]))}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
@@ -209,9 +209,7 @@ export function controller(user, meta, page, refresh) {
             [false, "Não"],
           ]
         : meta.enums[f.type]
-          ? Object.entries(meta.enums[f.type]).filter(
-              ([id]) => id !== "SERVICE",
-            )
+          ? Object.entries(meta.enums[f.type]).filter(([id]) => id !== "SERVICE")
           : null;
     let type =
       f.type === "date"
@@ -225,14 +223,12 @@ export function controller(user, meta, page, refresh) {
               : "text";
     if (type === "datetime-local" && v) {
       const d = new Date(v);
-      v = new Date(+d - d.getTimezoneOffset() * 60000)
-        .toISOString()
-        .slice(0, 16);
+      v = new Date(+d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
     }
     const content = list
       ? `<select ${attr}>${options(list, v, "—")}</select>`
       : `<input ${attr} type="${type}" step="any" value="${esc(typeof v === "object" && v ? JSON.stringify(v) : v)}">`;
-    return `<label>${esc(labels[k] || f.label)}${f.required ? " *" : ""}${content}</label>`;
+    return `<label>${esc(labels[k] || f.label)}${f.required ? " *" : ""}${content}${type === "password" ? `<small>${esc(meta.password_policy.hint)}</small>` : ""}</label>`;
   }
   async function submit(path, data, method) {
     const result = await api(path, data, method);
@@ -247,6 +243,12 @@ export function controller(user, meta, page, refresh) {
   }
   async function edit(row = {}) {
     const form = { ...meta.entities[page].form };
+    if (page === "inventory_schedule" && !row.id)
+      form.frequency_days = {
+        ...form.frequency_days,
+        required: false,
+        label: "Intervalo em dias (vazio usa o padrão)",
+      };
     if (page === "equipment" && !row.id)
       form.initial_vehicle_id = { ref: "vehicle", label: "Veículo inicial" };
     await loadRefs(Object.values(form).map((f) => f.ref));
@@ -254,9 +256,7 @@ export function controller(user, meta, page, refresh) {
       names[page],
       `<form class="stack"><div class="form">${Object.entries(form)
         .map(([k, f]) => input(k, f, row[k]))
-        .join(
-          "",
-        )}</div><div class="actions"><button class="primary">Salvar</button></div></form>`,
+        .join("")}</div><div class="actions"><button class="primary">Salvar</button></div></form>`,
     );
     if (page === "equipment" && row.id) {
       const excluded = new Set([row.id]);
@@ -265,11 +265,8 @@ export function controller(user, meta, page, refresh) {
         if (!children.has(item.parent_id)) children.set(item.parent_id, []);
         children.get(item.parent_id).push(item.id);
       }
-      for (const id of excluded)
-        for (const child of children.get(id) || []) excluded.add(child);
-      for (const option of [
-        ...dialog.querySelector("[name=parent_id]").options,
-      ])
+      for (const id of excluded) for (const child of children.get(id) || []) excluded.add(child);
+      for (const option of [...dialog.querySelector("[name=parent_id]").options])
         if (excluded.has(option.value)) option.remove();
     }
     $("#record form").onsubmit = async (e) => {
@@ -281,21 +278,13 @@ export function controller(user, meta, page, refresh) {
           else delete data[k];
         } else if (form[k].type === "boolean") data[k] = x === "true";
         else if (form[k].type === "jsonb") data[k] = JSON.parse(x);
-        else if (form[k].type === "timestamptz")
-          data[k] = new Date(x).toISOString();
+        else if (form[k].type === "timestamptz") data[k] = new Date(x).toISOString();
       }
-      await submit(
-        "records/" + page + (row.id ? "/" + row.id : ""),
-        data,
-        row.id ? "PATCH" : "POST",
-      );
+      await submit("records/" + page + (row.id ? "/" + row.id : ""), data, row.id ? "PATCH" : "POST");
     };
   }
   function action(title, path, fields) {
-    modal(
-      title,
-      `<form class="stack">${fields}<button class="primary">Confirmar</button></form>`,
-    );
+    modal(title, `<form class="stack">${fields}<button class="primary">Confirmar</button></form>`);
     $("#record form").onsubmit = (e) => {
       e.preventDefault();
       const data = formData(e.target);
@@ -326,19 +315,22 @@ export function controller(user, meta, page, refresh) {
       if (detail.signature?.startsWith("data:image/png;base64,"))
         content += `<img style="max-width:100%" alt="Assinatura" src="${esc(detail.signature)}">`;
     }
+    const blocked = meta.denied?.[page] || [];
+    if (!blocked.includes("edit") && user.scoped && Object.keys(meta.entities[page]?.form || {}).length)
+      buttons.Editar = () => edit(row);
     if (admin()) {
-      const reason = '<label>Motivo<input name="reason" required></label>';
-      if (
-        meta.entities[page]?.form &&
-        Object.keys(meta.entities[page].form).length
-      ) {
-        buttons.Editar = () => edit(row);
-        if (page !== "tag")
+      const reason =
+        page === "tag" && meta.lists?.tag
+          ? `<label>Motivo<select required name="reason">${options(meta.lists.tag.split("\n").map((v) => [v, v]))}</select></label>`
+          : '<label>Motivo<input name="reason" required></label>';
+      if (meta.entities[page]?.form && Object.keys(meta.entities[page].form).length) {
+        if (!blocked.includes("edit")) buttons.Editar = () => edit(row);
+        if (page !== "tag" && !blocked.includes("delete"))
           buttons.Arquivar = () =>
             confirm("Arquivar este registro?") &&
             submit("records/" + page + "/" + row.id, undefined, "DELETE");
       }
-      if (page === "tag") {
+      if (page === "tag" && !blocked.includes("edit")) {
         buttons["Vincular ou trocar"] = async () => {
           await loadRefs(["equipment", "vehicle", "person"]);
           action(
@@ -348,9 +340,7 @@ export function controller(user, meta, page, refresh) {
           );
           const select = $("[name=entity]");
           select.onchange = () => {
-            $("[name=owner_id]").innerHTML = options(
-              refs[select.value].map((x) => [x.id, label(x)]),
-            );
+            $("[name=owner_id]").innerHTML = options(refs[select.value].map((x) => [x.id, label(x)]));
           };
           select.onchange();
         };
@@ -364,43 +354,47 @@ export function controller(user, meta, page, refresh) {
       }
       if (page === "equipment")
         buttons["Atribuir ou transferir"] = async () => {
-          await loadRefs([
-            "vehicle",
-            "vehicle_compartment",
-            "location",
-            "location_zone",
-          ]);
+          await loadRefs(["vehicle", "vehicle_compartment", "location", "location_zone"]);
           action(
             "Transferência",
             "equipment/" + row.id + "/assign",
             "<p>Deixe veículo vazio para devolver à sede.</p>" +
               ["vehicle", "vehicle_compartment", "location", "location_zone"]
                 .map((n, i) =>
-                  input(
-                    ["vehicle_id", "compartment_id", "location_id", "zone_id"][
-                      i
-                    ],
-                    { ref: n, label: names[n] },
-                  ),
+                  input(["vehicle_id", "compartment_id", "location_id", "zone_id"][i], {
+                    ref: n,
+                    label: names[n],
+                  }),
                 )
                 .join("") +
               reason,
           );
         };
-      if (page === "unseen" && row.suspect)
+      if (page === "unseen" && row.suspect && !meta.denied?.equipment?.includes("loss"))
         buttons["Confirmar perda"] = () =>
-          confirm("Registrar perda?") &&
-          submit("equipment/" + row.id + "/confirm-loss", {});
-      if (page === "reader")
+          meta.lists?.loss
+            ? action(
+                "Confirmar perda",
+                "equipment/" + row.id + "/confirm-loss",
+                `<label>Motivo<select name="reason" required>${options(meta.lists.loss.split("\n").map((v) => [v, v]))}</select></label>`,
+              )
+            : confirm("Registrar perda?") && submit("equipment/" + row.id + "/confirm-loss", {});
+      if (page === "reader" && !blocked.includes("edit"))
         buttons["Revogar token"] = () =>
-          confirm("Revogar o acesso do coletor?") &&
-          submit("readers/" + row.id + "/revoke", {});
+          confirm("Revogar o acesso do coletor?") && submit("readers/" + row.id + "/revoke", {});
       if (page === "divergences" || page === "alert")
         buttons.Tratar = () =>
           action(
             "Registrar decisão",
             (page === "alert" ? "alerts" : "divergences") + "/" + row.id,
-            `<select name="status"><option value="ACKNOWLEDGED">Reconhecer</option><option value="RESOLVED">Resolver</option>${page === "alert" ? "" : '<option value="IGNORED">Ignorar</option><option value="ESCALATED">Escalar</option>'}</select><label>Justificativa<input required name="note"></label>${["EXTRA", "WRONG_VEHICLE"].includes(row.result_status) ? '<label>Ao resolver<select name="correct_assignment"><option value="false">Manter atribuição</option><option value="true">Transferir ao destino da sessão</option></select></label>' : ""}`,
+            `<select name="status"><option value="ACKNOWLEDGED">Reconhecer</option><option value="RESOLVED">Resolver</option>${page === "alert" ? "" : '<option value="IGNORED">Ignorar</option><option value="ESCALATED">Escalar</option>'}</select><label>Justificativa<input ${page === "alert" || meta.justification ? "required" : ""} name="note" list="reasons"><datalist id="reasons">${(
+              meta.lists?.ignore || ""
+            )
+              .split("\n")
+              .map((v) => `<option value="${esc(v)}"></option>`)
+              .join(
+                "",
+              )}</datalist></label>${["EXTRA", "WRONG_VEHICLE"].includes(row.result_status) ? '<label>Ao resolver<select name="correct_assignment"><option value="false">Manter atribuição</option><option value="true">Transferir ao destino da sessão</option></select></label>' : ""}`,
           );
     }
     modal(
@@ -409,9 +403,7 @@ export function controller(user, meta, page, refresh) {
         .map((k, i) => `<button data-a="${i}">${k}</button>`)
         .join("")}</div>${content}`,
     );
-    dialog
-      .querySelectorAll("[data-a]")
-      .forEach((b) => (b.onclick = Object.values(buttons)[b.dataset.a]));
+    dialog.querySelectorAll("[data-a]").forEach((b) => (b.onclick = Object.values(buttons)[b.dataset.a]));
   }
   return {
     refs,

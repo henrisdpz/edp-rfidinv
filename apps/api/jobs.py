@@ -1,6 +1,7 @@
 import logging
 import time
 
+from .controls import policy
 from .database import connect, partitions
 from .service import alert, lock
 
@@ -27,14 +28,19 @@ def run(db):
             location_id=r["location_id"],
             message=str(r["next_due_on"]),
         )
+    rules = policy(db)
+    db.execute("UPDATE core.organization SET last_job_at=now()")
     for col, kind in DUE.items():
         for r in db.execute(
-            f"SELECT * FROM core.equipment WHERE deleted_at IS NULL AND {col}<={TODAY}+30"
+            f"""SELECT *,coalesce((SELECT min(days) FROM unnest(%s::integer[]) days
+                WHERE days >= {col}-{TODAY}),0) lead_days FROM core.equipment
+                WHERE deleted_at IS NULL AND {col}<={TODAY}+%s""",
+            (rules.leads,max(rules.leads,default=0)),
         ):
             alert(
                 db,
                 kind,
-                f"{kind}:{r['public_id']}:{r[col]}",
+                f"{kind}:{r['public_id']}:{r[col]}:{r['lead_days']}",
                 r["name"] + " · " + str(r[col]),
                 equipment_id=r["equipment_id"],
             )

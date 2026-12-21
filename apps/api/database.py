@@ -18,6 +18,11 @@ def field(label, ref=None, typ="bigint", required=False):
     return dict(label=label, ref=ref, type=typ, required=required)
 
 
+tables["app_user"]["fields"].update(
+    scope_site=field("Sede de acesso", "location"),
+    scope_zone=field("Zona de acesso", "location_zone"),
+    custom_role=field("Perfil personalizado", typ="custom_role"),
+)
 tables["inventory_schedule"] = dict(
     table="ops.inventory_schedule",
     pk="inventory_schedule_id",
@@ -30,7 +35,9 @@ tables["inventory_schedule"] = dict(
     },
 )
 tables["equipment"]["fields"]["current_zone_id"] = field("Zona atual", "location_zone")
+tables["maintenance_order"]["fields"]["custom_type"] = field("Tipo personalizado",typ="custom_type")
 tables["reader"]["fields"].update(
+    queue_depth=field("Fila na última sincronização",typ="integer"),
     last_sync_at=field("Último envio", typ="timestamptz"),
     app_version=field("Versão", typ="text"),
 )
@@ -108,7 +115,9 @@ def partitions(db):
         db.execute(
             f"CREATE TABLE IF NOT EXISTS rfid.events_{start:%Y%m} PARTITION OF rfid.read_event FOR VALUES FROM ('{start}') TO ('{end}')"
         )
-    cutoff = month.replace(year=month.year - 1)
+    months = one(db, "SELECT coalesce((settings->>'retention')::int,12) n FROM core.organization")["n"]
+    year, idx = divmod(month.year * 12 + month.month - 1 - months, 12)
+    cutoff = month.replace(year=year, month=idx+1)
     for r in db.execute(
         "SELECT relname FROM pg_class WHERE relnamespace='rfid'::regnamespace AND relname ~ '^events_[0-9]{6}$' AND relispartition"
     ):

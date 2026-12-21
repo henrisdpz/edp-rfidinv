@@ -44,7 +44,7 @@ try {
     if ($LASTEXITCODE -ne 0) {throw "Falha ao compilar o frontend RFID."}
     $python = ".venv/Scripts/python.exe"
     if (!(Test-Path $python)) {py -m venv .venv}
-    & $python -c "import pyotp,argon2,fastapi,psycopg,uvicorn,dotenv" 2>$null
+    & $python -c "import pyotp,argon2,fastapi,psycopg,uvicorn,dotenv,authlib,itsdangerous,httpx" 2>$null
     if ($LASTEXITCODE -ne 0) {
         & $python -m pip install -r requirements.txt
         if ($LASTEXITCODE -ne 0) {throw "Falha nas dependências Python."}

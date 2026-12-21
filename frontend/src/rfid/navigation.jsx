@@ -31,6 +31,7 @@ const paths = {
   equipment_kit_item: "/master-data/equipment-kit-items",
   tag: "/master-data/tags",
   reader: "/master-data/readers",
+  account: "/system/account",
   settings: "/system/settings",
   app_user: "/system/users",
 };
