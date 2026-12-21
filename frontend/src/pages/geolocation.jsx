@@ -3,6 +3,7 @@ import { Building2, Clock3, LocateFixed, MapPin, Search } from 'lucide-react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import SearchSelect from '../components/search-select.jsx';
+import PageHeader from '../components/page-header.jsx';
 
 const sources = { gps: 'GPS do dispositivo', site: 'Coordenadas da localização', location: 'Coordenadas da localização superior' };
 const staleAfterMs = 7 * 24 * 60 * 60 * 1000;
@@ -214,9 +215,7 @@ export default function GeolocationPage({ api, canEdit }) {
     ], [data, history]);
 
   return <>
-    <header className="inventory-header">
-      <div><p className="eyebrow">Inventário / Posições registradas</p><h1>Geolocalização</h1></div>
-    </header>
+    <PageHeader context="Inventário / Posições registradas" title="Geolocalização" />
     {error && <p role="alert" className="error">{error}</p>}
     {notice && <p role="status">{notice}</p>}
     <div className="geolocation-layout">

@@ -1,0 +1,200 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: #f1f4f4;
+  color: #212e3e;
+  font:
+    15px/1.5 "FT Base",
+    Arial,
+    sans-serif;
+}
+h1,
+h2,
+h3,
+p {
+  margin: 0 0 16px;
+}
+h1 {
+  font-size: clamp(25px, 3vw, 36px);
+  letter-spacing: -1px;
+}
+h2 {
+  font-size: 21px;
+}
+small,
+.muted {
+  color: #52676c;
+}
+button,
+input,
+select,
+textarea,
+.button {
+  font: inherit;
+  border-radius: 9px;
+  padding: 10px 14px;
+  border: 1px solid #ccd9dc;
+  max-width: 100%;
+  background: white;
+  color: inherit;
+}
+input,
+select,
+textarea {
+  width: 100%;
+  min-width: 0;
+}
+label {
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+}
+input,
+select {
+  font-weight: 400;
+}
+button,
+.button {
+  cursor: pointer;
+  text-decoration: none;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+button:hover,
+.button:hover {
+  border-color: #225e66;
+  background: #e8f3f4;
+}
+.primary,
+.primary:hover {
+  background: #225e66;
+  color: white;
+  border-color: #225e66;
+}
+.primary:hover {
+  background: #143f47;
+}
+button:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+.warn {
+  color: #a63821;
+  background: #fff0e8;
+}
+.ok {
+  background: #d4ffdd;
+  color: #143f47;
+}
+.stack {
+  display: grid;
+  gap: 16px;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.spread {
+  justify-content: space-between;
+}
+.card {
+  background: white;
+  border: 1px solid #d7dfe0;
+  border-radius: 16px;
+  padding: 22px;
+  min-width: 0;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  font-size: 20px;
+  font-weight: bold;
+}
+.brand img {
+  height: 27px;
+}
+.eyebrow {
+  display: block;
+  font-size: 11px;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  font-weight: 700;
+}
+.eyebrow {
+  color: #225e66;
+}
+.pill {
+  padding: 5px 10px;
+  border-radius: 20px;
+  font-size: 13px;
+}
+#notice {
+  position: fixed;
+  bottom: 18px;
+  right: 18px;
+  background: #212e3e;
+  color: white;
+  border-radius: 12px;
+  padding: 16px;
+  max-width: 90vw;
+  z-index: 10;
+  overflow-wrap: anywhere;
+}
+pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.field {
+  max-width: 620px;
+  margin: auto;
+  padding: 16px;
+}
+.field button,
+.field input,
+.field select {
+  min-height: 52px;
+  font-size: 16px;
+}
+.field button {
+  flex: auto;
+}
+.field .card {
+  padding: 16px;
+}
+.field canvas {
+  width: 100%;
+  background: white;
+  touch-action: none;
+  border: 1px dashed #91afb3;
+  border-radius: 9px;
+}
+.field .line {
+  border-radius: 8px;
+  padding: 10px;
+  overflow-wrap: anywhere;
+}
+.field .bar {
+  position: sticky;
+  bottom: 0;
+  background: #f1f4f4;
+  padding: 10px 0;
+}
+.field .brand {
+  padding: 20px;
+  background: #212e3e;
+  color: white;
+  border-radius: 14px;
+}
+.field:has(> .auth) {
+  max-width: none;
+  padding: 0;
+}

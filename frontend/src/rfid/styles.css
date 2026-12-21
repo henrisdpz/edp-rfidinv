@@ -1,0 +1,294 @@
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --ink: #e9eff3;
+  --muted: #b3c3cc;
+  --surface: #17232f;
+  --input: #202f3d;
+  --line: #394c5c;
+  --selected: #273c52;
+  --accent: #aab9ff;
+  --action-green: #3649b6;
+  --action-hover: #4357ce;
+  --edp-neutral-100: #121c27;
+  --edp-neutral-200: #253544;
+  --edp-neutral-300: #3b4e5e;
+  --edp-neutral-400: #54697b;
+  --edp-seaweed: #81c6cf;
+  --edp-red-light: #492c35;
+  --edp-yellow-light: #514325;
+}
+[data-theme="dark"] .workspace :is(.primary, .identity, .identity .menu-toggle) {
+  color: var(--edp-white);
+}
+[data-theme="dark"] .sidebar :is(.nav-item, .sidebar-label) {
+  color: var(--ink);
+}
+[data-theme="dark"] input::placeholder { color: var(--muted); }
+[data-theme="dark"] .workspace-main:has(> .stock-dashboard) { background: var(--edp-neutral-100); }
+[data-theme="dark"] .position-map :is(.leaflet-popup-content-wrapper, .leaflet-popup-tip, .leaflet-bar a) {
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.sidebar {
+  overflow: hidden;
+}
+.sidebar nav {
+  height: 100%;
+}
+.sidebar-pages {
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--edp-marine-light) transparent;
+}
+.sidebar .settings-nav {
+  flex: none;
+  padding-top: 8px;
+  border-top-color: var(--edp-marine-light);
+}
+.sidebar .nav-item {
+  color: var(--edp-neutral-200);
+  text-decoration: none;
+  min-height: 38px;
+  border-radius: 5px;
+}
+.sidebar .nav-item[aria-current] {
+  background: var(--edp-spruce);
+  border-left: 3px solid var(--edp-electric);
+  color: var(--surface);
+  font-weight: 650;
+}
+.sidebar .nav-item[aria-current] svg {
+  color: var(--edp-electric);
+}
+.sidebar a.nav-item:not([aria-current]):hover {
+  background: var(--edp-marine-mid);
+}
+.sidebar .nav-filters a.nav-item {
+  padding-left: 24px;
+}
+.workspace { --bar-height: 64.8px; }
+.topbar { background: var(--edp-neutral-100); }
+.topbar .navigation-search { width: clamp(185px, 24vw, 355px); }
+.topbar .navigation-search input {
+  min-height: 36px;
+  padding: 5px 42px 5px 34px;
+  border-radius: 6px;
+  background: var(--surface);
+}
+.navigation-search .search-shortcut {
+  position: absolute;
+  inset: 50% 5px auto auto;
+  transform: translateY(-50%);
+  padding: 3px;
+  border: 0;
+  background: transparent;
+  line-height: 1;
+}
+.navigation-search .search-shortcut kbd {
+  position: static;
+  transform: none;
+  display: block;
+  border-radius: 4px;
+  background: var(--input);
+  line-height: 18px;
+}
+.topbar .topbar-tools {
+  padding-inline-end: 14px;
+  gap: 6px;
+}
+.topbar-tools .tool-icon {
+  min-width: 34px;
+  min-height: 34px;
+  border-radius: 6px;
+}
+.topbar-tools .collector {
+  color: inherit;
+  text-decoration: none;
+}
+.theme-toggle[aria-pressed="true"] {
+  color: var(--accent);
+}
+.topbar-tools .profile-shortcut {
+  gap: 8px;
+  margin-inline-start: 4px;
+  padding-inline: 8px;
+  border-inline-start: 1px solid var(--line);
+}
+.profile-shortcut .avatar {
+  width: 27px;
+  height: 27px;
+}
+.registry-tabs a, .registry-links a {
+  color: var(--ink);
+  text-decoration: none;
+  font-size: .875rem;
+  font-weight: 600;
+}
+.registry-tabs a {
+  padding: 7px 10px;
+  border-bottom: 2px solid transparent;
+}
+.registry-tabs a[aria-current] {
+  border-bottom-color: var(--accent);
+  color: var(--accent);
+}
+.registry-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+.registry-links a {
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+.registry-tabs a:hover, .registry-links a:hover, .registry-links a[aria-current] {
+  color: var(--accent);
+  background: var(--selected);
+}
+.profile-layout { align-items: start; }
+.profile-identity .avatar { border-radius: 50%; }
+.profile-layout .settings-panel h2 { min-height: 24px; }
+.workspace .inventory-header .eyebrow {
+  margin-bottom: 6px;
+}
+.stock-dashboard .inventory-header {
+  align-items: end;
+}
+.rfid-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
+  gap: 12px;
+}
+.rfid-block {
+  margin-top: 12px;
+}
+.rfid-metrics .metric, .stock-dashboard .rfid-block {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.rfid-metrics .metric strong {
+  font-variant-numeric: tabular-nums;
+}
+.rfid-search {
+  margin-right: auto;
+  flex: 1 1 260px;
+  min-width: 0;
+  max-width: 480px;
+}
+.inventory-toolbar-row select {
+  width: auto;
+  max-width: 100%;
+}
+.scroll {
+  max-width: 100%;
+  max-height: 65vh;
+  overflow: auto;
+}
+.scroll table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 0.9rem;
+}
+.scroll td,
+.scroll th {
+  white-space: nowrap;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+  max-width: 300px;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.scroll th {
+  background: var(--input);
+  color: var(--muted);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.scroll tr:hover {
+  background: var(--input);
+}
+.scroll button {
+  padding: 4px 10px;
+}
+.card.muted {
+  padding: 20px;
+  color: var(--muted);
+}
+#record {
+  width: min(920px, 95vw);
+  max-height: 92dvh;
+  color: var(--ink);
+  border-radius: 12px;
+  padding: 20px;
+}
+#record::backdrop {
+  background: #212e3e88;
+}
+#record .stack {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+#record .form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
+  gap: 16px;
+  align-items: end;
+}
+#record .row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+#record .spread {
+  justify-content: space-between;
+  margin-bottom: 18px;
+}
+#record .actions {
+  position: sticky;
+  bottom: 0;
+  background: var(--surface);
+  padding: 10px 0;
+}
+#record :is(input, select, textarea, label) {
+  min-width: 0;
+  max-width: 100%;
+  width: 100%;
+}
+#record pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#notice {
+  position: fixed;
+  bottom: 16px;
+  right: 16px;
+  max-width: 90vw;
+  background: var(--edp-marine);
+  color: white;
+  padding: 15px 20px;
+  border-radius: 10px;
+  z-index: 3000;
+}
+@media (max-width: 680px) {
+  .workspace { --bar-height: 140.4px; }
+  .topbar { grid-template-rows: 59.4px 36px 45px; }
+  .topbar .navigation-search { width: auto; }
+  .topbar .topbar-tools { padding-inline-end: 8px; }
+  .sidebar nav {
+    max-height: calc(55vh - 24px);
+  }
+  .sidebar .nav-item {
+    min-height: 34px;
+  }
+  .inventory-toolbar-row .rfid-search {
+    max-width: 100%;
+  }
+}

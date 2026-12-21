@@ -1,119 +1,109 @@
 # SmartTrack | Inventário de equipamentos
 
-Aplicação local com FastAPI e React para cadastrar, buscar, editar e controlar o estoque de equipamentos. Cada equipamento tem um código patrimonial único, nome, local e situação.
+## Inventário RFID de campo · API v1
 
-## Executar localmente
+A gestão RFID combina `frontend/src/rfid/main.jsx` e `apps/web`. O coletor offline fica em `apps/field` e a API e o worker em `apps/api`. As migrações e os dados demonstrativos ficam em `db`. Veja as [decisões, regras e retenção](docs/ADR.md) e o [contrato OpenAPI](docs/openapi.json). Use sempre um PostgreSQL vazio e dedicado na primeira instalação.
 
-Instale Python 3.10 ou superior e Node.js 22 ou superior. Configure o Neon conforme a seção abaixo. Na raiz do projeto, execute no PowerShell:
+### Estrutura e comandos
 
-```powershell
-.\start.ps1
-```
+O ponto de entrada no Windows é `./start.ps1`.
 
-O script prepara as dependências quando necessário, inicia a API na porta 8000 e verifica a conexão antes de disponibilizar o React na porta 5173. Pressione Ctrl+C para encerrar os dois serviços.
-
-- Aplicação em [127.0.0.1:5173](http://127.0.0.1:5173).
-- Documentação interativa da API em [127.0.0.1:8000/docs](http://127.0.0.1:8000/docs).
-
-Entre com uma conta fornecida pela administração. Todas as contas acessam o mesmo inventário, com ações disponíveis conforme a permissão. A sessão dura até oito horas e pode ser encerrada com **Sair**.
-
-**Usuários e permissões** permite a administradores cadastrar e remover contas e atribuir os papéis de administrador, operador ou consulta. A conta existente **E714313** é promovida na inicialização e fica protegida contra remoção ou rebaixamento. Em um banco novo, um operador local pode criá-la na raiz do projeto com `.\.venv\Scripts\python.exe -m backend.app`, após preparar o ambiente virtual. A engrenagem ao lado do nome abre **Meu perfil**, onde é possível alterar senha e imagem.
-
-Use **Ativo pai** para vincular um equipamento a outro. Em **Hierarquia**, abra ou recolha as pastas e use **Novo filho** para cadastrar um ativo com o pai já selecionado. A busca preserva o caminho até os resultados. Após a aprovação da baixa de um ativo, seus filhos diretos passam ao nível principal e levam consigo seus próprios descendentes.
-
-Em **Configurações → Estrutura**, cadastre as localizações e zonas da organização. Vincule cada veículo a uma localização base e informe a zona atual quando aplicável. Vincule o equipamento a uma localização e, se necessário, a um veículo.
-
-Em **Geolocalização**, procure por nome, patrimônio ou localização e selecione um resultado para centralizar o mapa. Operadores e administradores podem registrar uma leitura com as coordenadas da localização, da localização superior ou do GPS. Cadastre latitude e longitude em **Configurações → Estrutura → Localizações**. O histórico conserva as coordenadas e a origem de cada leitura. Pontos com sete dias ou mais são sinalizados. A posição do ativo aparece após a primeira leitura.
-
-## Banco de testes no Neon
-
-O SmartTrack usa o PostgreSQL do Neon. A API e o frontend rodam na máquina local. Configure apenas o arquivo `.env` na raiz, seguindo o modelo `.env.example`. Use a conexão pooled em `DATABASE_URL` e a conexão direta do mesmo banco em `DATABASE_DIRECT_URL`. A variável anterior `NEON_DIRECT_URL` também é aceita para a conexão direta. Mantenha as credenciais fora do frontend e do Git.
-
-Em uma instalação nova, execute na raiz
-
-```powershell
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m backend.app.postgres
-.\.venv\Scripts\python.exe -m backend.app
-.\start.ps1
-```
-
-O comando de provisionamento `python -m backend.app` cria a primeira conta administrativa e só é necessário no banco novo. Confira se `/api/health` informa `postgres`. Para atualizar o esquema de um banco já configurado, execute apenas `python -m backend.app.postgres` com o ambiente virtual ativo.
-
-O comando aplica `backend/app/init.sql` e as migrações. No PostgreSQL, a API usa as chaves de `core`. Em equipamentos, `id` e `parent_id` apontam para `equipment_id`, `site_id` usa `location_id` e `vehicle_id` usa o próprio `vehicle_id`. No catálogo, identifique cada registro pelo par `(kind, id)`, pois uma localização e um veículo podem ter o mesmo número.
-
-Para atualizar uma instalação anterior, pare a API, faça backup e execute a migração acima antes de reiniciar. A migração `core_ids.sql` converte a hierarquia, as leituras, as movimentações, as solicitações e os parâmetros de estoque em uma transação. Depois, recarregue as abas abertas e exporte novamente os CSVs com vínculos. IDs antigos em arquivos e integrações externas podem apontar para outro cadastro.
-
-Se a origem ainda for SQLite, encerre o servidor local e, na primeira migração de um banco Neon novo, execute o comando de importação em lugar do comando acima:
-
-```powershell
-.\.venv\Scripts\python.exe -m backend.app.postgres --import-sqlite backend/app/inventory.sqlite3
-.\start.ps1
-```
-
-A importação preserva usuários, senhas, ativos, vínculos de cadastro e leituras. Entre novamente após a troca de banco. O arquivo SQLite original serve como cópia local. Sem uma conexão Neon válida, a API interrompe a inicialização.
-
-Use **Inventário** para os ativos e suas posições e **Operações** para ordens de manutenção e alertas. **Configurações** reúne os cadastros, **RFID** e **Referência do banco**. O cadastro RFID é manual. **Auditoria** fica abaixo de **Configurações** no menu lateral e recebe os lançamentos da tela de registros.
-
-Em **Configurações → Estrutura**, os cadastros PostgreSQL seguem a ordem **Organizações → Localizações → Zonas → Veículos → Equipamentos**. As sedes ficam em **Localizações**. Os formulários usam as definições de `backend/app/init.sql` para montar os campos, vínculos e opções. IDs e UUIDs públicos são gerados pelo banco e exibidos para consulta. As datas e os usuários de auditoria ficam a cargo do sistema. A árvore do inventário usa a localização e a zona atuais do veículo e recorre à localização base quando necessário.
-
-No PostgreSQL, uma ordem **Em execução** coloca seu equipamento **Em manutenção**. Quando a última ordem em execução é concluída ou cancelada, o equipamento volta à situação anterior. Equipamentos removidos do inventário são arquivados com seu histórico de manutenção.
-
-Use **Importar → CSV** ou **Exportar CSV** no canto superior da lista. Selecione ponto e vírgula, vírgula, tabulação ou barra vertical. A janela mostra o cabeçalho e até cinco linhas antes de baixar ou importar. A importação cria até 1.000 registros por arquivo UTF-8 e cancela o lote inteiro se houver erro. Use os nomes de colunas mostrados na janela e, para os campos de vínculo, os IDs dos registros existentes na base de destino.
-
-
-Ativos antigos alocados sem veículo mantêm a situação durante a migração. Novas alocações exigem um veículo da localização vinculada. Quando o registro antigo não possui um modelo técnico ou localização, a migração usa referências internas para satisfazer os vínculos obrigatórios do esquema. Na aplicação, esses ativos aparecem em **Ativos sem localização** quando aplicável.
-
-Para gerar o build do frontend, execute `npm.cmd run build` na pasta `frontend`.
-
-## Estoque, reposição e aprovações
-
-O Dashboard apresenta os cinco últimos cadastros, saldos, alertas, tempo de estoque e sugestões. Em **Inventário → Estoque**, consulte saldos por localização e categoria, movimentações e solicitações. No PostgreSQL, um ativo acompanha a localização atual ou base do veículo. Sem veículo, vale a localização atual ou de origem do ativo. Cada patrimônio representa uma unidade. Apenas `IN_STOCK` é considerado disponível.
-
-| Perfil | Ações |
+| Comando na raiz | Finalidade |
 | --- | --- |
-| Consulta | Ver saldos, alertas e movimentações. |
-| Operador | Registrar operações de rotina, solicitar ajustes e baixas e acompanhar decisões. |
-| Administrador | Definir parâmetros, decidir pedidos de operadores e executar os próprios pedidos automaticamente. |
+| `./start.ps1` | Iniciar a gestão RFID, o coletor, a API, o worker e o PostgreSQL local na instalação padrão |
+| `./start.ps1 -Demo` | Incluir demonstração ao configurar pela primeira vez |
+| `./start.ps1 -Check` | Verificar a instalação. Se já estiver ativa, apenas consultar a saúde da API |
+| `./start.ps1 -Docker` | Iniciar os serviços com Compose e volume próprio |
+| `./stop-rfid.ps1` | Encerrar a instância local RFID da porta 8080 |
 
-Em **Equipamentos**, selecione **Ajuste / baixa** para um patrimônio ou para uma seleção. Informe o motivo. O extravio retira a disponibilidade e a reintegração devolve o ativo extraviado ao estoque. Ambos desfazem o vínculo com veículo. A baixa remove o registro do inventário ativo e mantém o lançamento histórico. O administrador confirma e executa em uma única transação. Uma movimentação posterior ao pedido de operador invalida sua versão pendente. Alterações diretas de extravio e descarte, inclusive por CSV, são bloqueadas.
+| Pasta | Conteúdo |
+| --- | --- |
+| `apps/api/` | API v1, serviços, regras, acesso ao banco e worker |
+| `apps/field/` | Coleta offline, leitor e service worker |
+| `apps/web/` | Cliente HTTP compartilhado e recursos estáticos do coletor |
+| `frontend/src/rfid/` | Entrada React, cadastros e estilos da gestão principal |
+| `frontend/src/components/` e `frontend/src/pages/` | Componentes e telas compartilhados |
+| `db/` | Esquema gerado, migrações versionadas e dados de demonstração |
+| `tests/` | Testes Python de RFID, testes do leitor e navegador |
+| `docs/` | Contrato OpenAPI, decisões de arquitetura e planilha do esquema |
 
-Em **Estoque → Saldos e reposição → Definir**, o administrador configura o ponto de reposição, a reserva de segurança e o prazo em dias. O alerta aparece quando o saldo é igual ou inferior ao ponto. A sugestão é a demanda projetada para o prazo, arredondada para cima, mais a reserva, menos o saldo disponível, com mínimo de zero. Em alerta, a sugestão também cobre a quantidade necessária para ultrapassar o ponto. A demanda considera saídas de estoque para alocação ou empréstimo nos últimos 30 dias. Grupos sem regra usam sete dias, reserva zero e nenhum alerta de limite.
+Para desenvolver com atualização automática, inicie a API com `./start.ps1` e rode `npm run dev --prefix frontend` em outro terminal. O Vite da gestão usa a porta 5174. O comando `npm run build --prefix frontend` compila o RFID em `frontend/dist/`.
 
-O histórico começa na implantação. Registros anteriores sem data conhecida ficam separados da faixa de 90 dias. A idade é o tempo desde o último movimento registrado da unidade em estoque. O aplicativo registra alterações feitas pela API. Escritas diretas no banco não geram automaticamente esse histórico.
+### Início no Windows
 
-O Dashboard e a tela de Estoque recebem avisos por SSE após a gravação no mesmo processo da API. As abas visíveis também consultam os dados a cada 10 segundos e ao voltar ao primeiro plano. Configure o proxy do piloto para permitir streaming em `/api/stock/updates`.
-
-## Organização do código
-
-- `backend/app/main.py` inicia a API e reúne as rotas de autenticação, usuários, catálogo, equipamentos e geolocalização. Os modelos de entrada e saída ficam em `models.py`.
-- `backend/app/sqlite_schema.py` prepara o SQLite. As rotas de consulta do inventário ficam em `reads.py`, com os filtros e agregações em `queries.py`. O módulo `postgres.py` gerencia o PostgreSQL e executa os scripts SQL. O frontend e o backend também leem `init.sql` para montar os cadastros.
-- `frontend/src/main.jsx` inicia o React e controla o acesso à aplicação. As requisições ficam em `api.js`, a navegação em `navigation.jsx` e as regras de exibição dos equipamentos em `equipment.js`.
-- `frontend/src/pages/` reúne as telas. Em `frontend/src/components/` ficam os componentes de ativos, seleção com busca, transferência CSV, registros e logotipo.
-
-## Identidade visual da EDP
-
-A paleta de cores da interface fica em `frontend/src/brand.css`. O frontend segue as orientações do manual EDP de março de 2023 (páginas 30, 45, 57 e 67) e as paletas digitais fornecidas. A tipografia usa FT Base quando instalada e Arial como alternativa.
-
-O componente `EdpLogo` usa o arquivo Master RGB Light POS no login, sobre branco, e SmallUse Dark no cabeçalho, sobre Marine Blue. As alturas são 54 px e 26 px, respectivamente. Mantenha uma área livre de pelo menos uma altura da espiral ao redor da marca, sem recortes ou filtros.
-
-## Desempenho e operação
-
-- O Dashboard usa `GET /api/equipment/summary`. A tabela consulta `GET /api/equipment/page` com filtros e páginas de 50 ativos (máximo de 100 por requisição). A seleção em lote vale para a página visível. A exportação CSV continua incluindo todo o inventário.
-- A hierarquia é carregada ao abrir a árvore. A árvore e o formulário de edição usam a lista completa para validar os vínculos. Uma atualização do inventário invalida os dados armazenados na tela.
-- A importação de equipamentos sem vínculos usa gravação em lote. Para vínculos e validações dependentes da ordem das linhas, o processamento é sequencial. Uma falha cancela toda a importação.
-- A API mantém até oito conexões PostgreSQL por processo. As operações de contas e de inventário usam bloqueios separados. As migrações continuam usando o bloqueio exclusivo. Reinicie a API pelo `start.ps1` para instalar a dependência `psycopg-pool` e aplicar o código atualizado.
-- `GET /api/health` verifica a conexão com uma consulta e responde HTTP 503 quando o banco está indisponível. O cabeçalho `Server-Timing` informa a duração do processamento até o início da resposta em milissegundos.
-
-## Testes de regressão
-
-Na raiz do projeto, com as dependências instaladas, execute os comandos abaixo. Os testes da API usam um banco SQLite temporário isolado, mesmo quando o projeto está configurado para o Neon.
+Com PowerShell 7, Python 3.11+ com o launcher py e Node.js 22+, execute na raiz do projeto
 
 ```powershell
-.\.venv\Scripts\python.exe -m pip install httpx
-.\.venv\Scripts\python.exe -m unittest discover -s tests -v
-npm.cmd --prefix frontend run build
+.\start.ps1 -Demo
 ```
 
-Para testar também o PostgreSQL no Neon, defina `$env:TEST_NEON = "1"` antes do comando de testes. Cada teste de integração cria um banco vazio com nome aleatório no endpoint configurado, confirma o isolamento e remove esse banco ao final. A conta precisa de permissão para criar bancos. Os testes de integração usam a conexão direta.
+Na primeira execução o script prepara o ambiente Python, baixa os binários portáteis do PostgreSQL 16 para Windows x64, cria o banco em `.rfid-local` na porta local 55439, aplica migrações e inicia aplicação e worker. Use Ctrl+C no terminal de execução ou `.\stop-rfid.ps1` para encerrar a instância local em segundo plano. Para repetir a verificação de migrações, jobs e saúde sem deixar serviços ativos, use `.\start.ps1 -Check`. A pasta de dados é para demonstração. Evite pasta sincronizada para o banco operacional.
+
+Abra [Gestão](http://localhost:8080/), [Coletor](http://localhost:8080/field/) ou [API](http://localhost:8080/docs). O usuário inicial é `admin`. Abra o arquivo local `.env.rfid` com um editor. Use `RFID_ADMIN_PASSWORD` como senha e cadastre `RFID_OTP_SECRET` como chave manual TOTP de seis dígitos no autenticador. Informe o código atual ao entrar. Nunca compartilhe o arquivo. A senha e a chave iniciais só são usadas na criação do banco.
+
+### Inventário na interface SmartTrack
+
+A gestão na porta 8080 reutiliza os componentes React e os estilos do frontend anterior. O coletor continua em `/field/`.
+
+- **Inventário → Equipamentos** permite alternar entre tabela e hierarquia mantendo a busca e a situação. No formulário, selecione **Ativo pai** para vincular um registro existente. O sistema impede ciclos.
+- **Inventário → Hierarquia** organiza os ativos por empresa, sede, zona e veículo. Use **Novo filho** para preencher o pai e a posição inicial ou **+** para cadastrar dentro de uma pasta. Pais e filhos em posições diferentes aparecem nas respectivas pastas. Ao arquivar um pai, apenas os filhos diretos perdem o vínculo.
+- **Exportar CSV** permite conferir as cinco primeiras linhas e escolher ponto e vírgula, vírgula, tabulação ou barra vertical. A exportação inclui todos os equipamentos, mesmo quando a lista está filtrada. Os vínculos da v1 usam UUIDs.
+- **Dados mestres → Infraestrutura RFID → Coletores → Importar CSV** permite cadastrar coletores em lote. Use o UUID da sede na coluna `location_id` e guarde os tokens exibidos após a importação.
+- **Configurações** permite alterar a própria senha, a foto de perfil e o tema. Ao trocar a senha, a sessão atual é renovada e as demais são encerradas.
+- **Inventário → Geolocalização** permite pesquisar por patrimônio, nome ou localização. Selecione o ativo para registrar o GPS do aparelho ou as coordenadas da sede. Na ausência de coordenadas próprias, o sistema usa as da localização superior. A posição aparece após o primeiro registro. O histórico preserva origem, coordenadas e horário, com indicação de posição antiga após sete dias. ADMIN, MANAGER e OPERATOR podem registrar leituras. O GPS exige permissão e HTTPS ou localhost. O fundo do mapa requer acesso ao OpenStreetMap.
+
+### Demonstração
+
+1. Em Equipamentos, abra um patrimônio para ver a linha do tempo. Confira em Kit × atribuído os dois veículos. O primeiro tem dois multímetros e o segundo tem apenas um dos dois exigidos.
+2. Em Abrir coletor, escolha Base Paulista e Coletor de teste. Informe `RFID_DEMO_TOKEN` e baixe a referência. Em uma base sem demonstração, crie primeiro uma sede e um coletor. O token é exibido uma única vez.
+3. Selecione Saída de veículo e ABC1D21. Inicie a conferência, desligue a rede e use Arquivo ou simulação → Simular esperados com 0% de falhas. O motorista é opcional. Quando informado, assine antes de concluir. Ao reconectar, confira os dois itens sincronizados.
+4. Teste o leitor HID digitando o EPC seguido de Enter ou importe um TXT com um EPC por linha. CSV aceita o cabeçalho `epc;tid;rssi;read_at`, com data ISO 8601 e fuso. Os três últimos campos são opcionais. Para importar o cadastro em lote, use Tags RFID → Importar tags.
+5. Em Divergências, reconheça, escale, ignore com justificativa ou resolva com a correção apropriada. Em Não vistos, a confirmação de perda aparece quando a regra de suspeita for atingida. Verifique a agenda e os vencimentos em Relatórios.
+
+### Docker Compose
+
+Com Docker Compose v2 e PowerShell 7, execute `.\start.ps1 -Docker -Demo`. Sem o sinalizador de demonstração, uma configuração nova cria apenas a empresa e o administrador. Se o arquivo já existe, prevalecem as opções gravadas. A instalação Docker usa volume próprio, independente do modo Windows. Com o arquivo já preparado, os comandos equivalentes são
+
+```sh
+docker compose --env-file .env.rfid up -d --build
+docker compose --env-file .env.rfid logs init api worker
+docker compose --env-file .env.rfid down
+```
+
+| Variável | Uso |
+| --- | --- |
+| RFID_DB_PASSWORD | Senha aleatória do PostgreSQL local ou Compose. Use caracteres hexadecimais. |
+| RFID_DATABASE_URL | URL PostgreSQL exclusiva da v1 em execução manual. Os scripts configuram a conexão local automaticamente. |
+| RFID_ADMIN_PASSWORD | Senha inicial com 12 a 256 caracteres. |
+| RFID_OTP_SECRET | Chave aleatória Base32 do autenticador do administrador. |
+| RFID_DEMO | 1 para dados fictícios na primeira inicialização, 0 para banco sem exemplos. |
+| RFID_DEMO_TOKEN | Token aleatório de alta entropia do coletor demonstrativo. |
+| RFID_HTTPS | 1 para cookies seguros atrás de proxy HTTPS, 0 para localhost. |
+
+Para outra máquina ou celular, publique por proxy HTTPS na mesma origem, com acesso restrito ao serviço na porta 8080. O service worker exige contexto seguro. Não exponha o PostgreSQL. Em execução manual, compile a gestão com `npm ci --prefix frontend` e `npm run build --prefix frontend`, instale `pip install -r requirements.txt`, defina as variáveis, rode `python -m apps.api.database` e `python -m db.seed`. Execute `python -m uvicorn apps.api.main:app --port 8080` e `python -m apps.api.jobs` em processos separados. A saúde está em `/api/v1/health` e as métricas da gestão em `/api/v1/metrics`.
+
+### Backup e restauração
+
+No Compose, faça o dump em formato customizado e copie para armazenamento protegido. Para restaurar, use outro banco vazio. Confira a versão das migrações, os totais e as permissões antes de alterar a conexão. Exemplo em PowerShell
+
+```powershell
+docker compose --env-file .env.rfid exec -T postgres pg_dump -U rfid -Fc -f /tmp/rfid.dump rfid
+docker compose --env-file .env.rfid cp postgres:/tmp/rfid.dump ./rfid.dump
+docker compose --env-file .env.rfid exec -T postgres createdb -U rfid rfid_restore
+docker compose --env-file .env.rfid cp ./rfid.dump postgres:/tmp/restore.dump
+docker compose --env-file .env.rfid exec -T postgres pg_restore -U rfid --exit-on-error -d rfid_restore /tmp/restore.dump
+```
+
+No modo portátil, use as ferramentas cliente do PostgreSQL 16 com `-h 127.0.0.1 -p 55439 -U rfid` e banco `postgres` enquanto o servidor estiver ativo. Não copie o diretório de dados em execução.
+
+### Testes
+
+Execute os comandos na raiz, com a virtualenv ativa. A suíte usa `RFID_TEST_DATABASE_URL` para o teste de integração da v1. Configure uma base PostgreSQL **descartável e vazia**. A suíte aplica migrações e cria exemplos nessa base. Sem a variável o teste é ignorado.
+
+```sh
+python -m pip install -r tests/requirements.txt
+python -m unittest discover -s tests -v
+node --test tests/reader.test.mjs
+```
+
+A [integração contínua](.github/workflows/rfid.yml) compila a interface RFID, confere a geração do esquema e usa um segundo banco para o cenário de navegador em `tests/offline.cjs`.

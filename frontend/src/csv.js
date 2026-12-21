@@ -56,6 +56,16 @@ export function encodeCsv(columns, rows, separator) {
   return '\uFEFF' + [columns, ...rows].map(row => row.map(encode).join(separator)).join('\r\n') + '\r\n';
 }
 
+export function downloadCsv(filename, columns, rows, separator) {
+  const blob = new Blob([encodeCsv(columns, rows, separator)], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename + '.csv';
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 export function validateCsv(parsed, fields) {
   const [header, ...rows] = parsed;
   const names = header?.map(value => value.trim()) ?? [];

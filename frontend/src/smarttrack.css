@@ -4,13 +4,12 @@
   --action-hover: #1e30a0;
 }
 h1 { letter-spacing: -.03em; }
-.auth .panel, .workspace .panel, .workspace .stock-dashboard {
+.workspace .panel, .workspace .stock-dashboard {
   --tile-radius: 12px;
 }
-.auth .panel, .workspace .panel { border-radius: 12px; }
-.auth header p { margin: 5px 0; color: var(--muted); }
+.workspace .panel { border-radius: 12px; }
 input, select, button, .workspace .primary { border-radius: 8px; }
-input, select { background-color: white; }
+input, select { background-color: var(--surface); }
 input:focus-visible, select:focus-visible { outline-offset: 0; }
 .workspace { --bar-height: 72px; --sidebar-width: 252px; }
 .topbar .identity { gap: 22px; padding-inline: 14px; }
@@ -20,11 +19,9 @@ input:focus-visible, select:focus-visible { outline-offset: 0; }
 .topbar .navigation-search { margin-left: 8px; }
 .navigation-search input { background: var(--input); padding-block: 8px; border-radius: 10px; }
 .navigation-search kbd {
-  position: absolute; right: 10px; top: 50%; transform: translateY(-50%);
   color: var(--muted); border: 1px solid var(--line); border-radius: 5px;
-  font: 13px/20px var(--edp-font); padding-inline: 6px; background: white; pointer-events: none;
+  font: 13px/20px var(--edp-font); padding-inline: 6px; background: var(--surface); pointer-events: none;
 }
-.navigation-search:has(input:not(:placeholder-shown)) kbd { display: none; }
 .navigation-results, .quick-options { border-radius: 10px; box-shadow: 0 8px 24px #212e3e17; }
 .sidebar { padding: 14px 10px 10px; }
 .sidebar nav { min-width: calc(var(--sidebar-width) - 20px); }
@@ -103,8 +100,6 @@ details.stock-help { margin-top: 18px; }
 }
 @media (min-width: 681px) and (max-width: 860px) {
   .topbar .navigation-search { margin: 0; flex: 1; }
-  .navigation-search kbd { display: none; }
-  .workspace-picker { display: none; }
 }
 @media (max-width: 680px) {
   .workspace { --bar-height: 156px; }
@@ -113,5 +108,4 @@ details.stock-help { margin-top: 18px; }
   .topbar-tools { margin: auto; }
   .sidebar nav { min-width: 0; }
   .menu-closed .sidebar { padding: 0; }
-  .auth { padding-inline: 20px; }
 }

@@ -1,0 +1,47 @@
+name: smarttrack-rfid
+x-service: &service
+  build: .
+  environment: &environment
+    RFID_DATABASE_URL: postgresql://rfid:${RFID_DB_PASSWORD:?configure .env.rfid}@postgres:5432/rfid
+  depends_on:
+    init:
+      condition: service_completed_successfully
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: rfid
+      POSTGRES_PASSWORD: ${RFID_DB_PASSWORD}
+      POSTGRES_DB: rfid
+    volumes:
+      - inventory:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rfid"]
+      interval: 3s
+      timeout: 3s
+      retries: 25
+  init:
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      <<: *environment
+      RFID_ADMIN_PASSWORD: ${RFID_ADMIN_PASSWORD:?configure .env.rfid}
+      RFID_OTP_SECRET: ${RFID_OTP_SECRET:?configure .env.rfid}
+      RFID_DEMO: ${RFID_DEMO:-0}
+      RFID_DEMO_TOKEN: ${RFID_DEMO_TOKEN:-}
+    command: ["sh","-c","python -m apps.api.database && python -m db.seed"]
+  api:
+    <<: *service
+    environment:
+      <<: *environment
+      RFID_HTTPS: ${RFID_HTTPS:-0}
+    ports:
+      - "127.0.0.1:8080:8000"
+  worker:
+    <<: *service
+    command: ["python","-m","apps.api.jobs"]
+    restart: unless-stopped
+volumes:
+  inventory: {}

@@ -1,0 +1,1 @@
+ALTER TYPE ops.alert_type ADD VALUE 'INVENTORY_OVERDUE';

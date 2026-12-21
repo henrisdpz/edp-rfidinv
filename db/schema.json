@@ -1,0 +1,3484 @@
+{
+  "tables": {
+    "organization": {
+      "table": "core.organization",
+      "fields": {
+        "organization_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Identificador interno (chave substituta)"
+        },
+        "public_id": {
+          "type": "uuid",
+          "required": false,
+          "label": "Identificador público (UUID) para APIs, QR codes e links externos"
+        },
+        "legal_name": {
+          "type": "text",
+          "required": true,
+          "label": "Razão social"
+        },
+        "trade_name": {
+          "type": "text",
+          "required": false,
+          "label": "Nome fantasia"
+        },
+        "tax_id": {
+          "type": "text",
+          "required": false,
+          "label": "Documento fiscal (CNPJ/EIN/VAT) sem máscara"
+        },
+        "country": {
+          "type": "core.country_code",
+          "required": false,
+          "label": "País de registro"
+        },
+        "timezone": {
+          "type": "text",
+          "required": false,
+          "label": "Fuso horário IANA padrão da organização"
+        },
+        "settings": {
+          "type": "jsonb",
+          "required": false,
+          "label": "Parâmetros (janela de conferência, RSSI mínimo, SLA de alertas)"
+        },
+        "is_active": {
+          "type": "boolean",
+          "required": false,
+          "label": "Registro ativo? Preferir desativar a apagar"
+        },
+        "created_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Data/hora de criação do registro"
+        },
+        "updated_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Data/hora da última alteração (trigger)"
+        },
+        "created_by": {
+          "type": "bigint",
+          "required": false,
+          "label": "Usuário que criou"
+        },
+        "updated_by": {
+          "type": "bigint",
+          "required": false,
+          "label": "Usuário que alterou por último"
+        },
+        "deleted_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Exclusão lógica (soft delete): preenchido = excluído"
+        }
+      },
+      "pk": "organization_id"
+    },
+    "app_user": {
+      "table": "core.app_user",
+      "fields": {
+        "app_user_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Identificador interno (chave substituta)"
+        },
+        "organization_id": {
+          "type": "bigint",
+          "required": true,
+          "label": "Organização (tenant) dona do registro",
+          "ref": "organization"
+        },
+        "person_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Pessoa vinculada (opcional)",
+          "ref": "person"
+        },
+        "username": {
+          "type": "text",
+          "required": true,
+          "label": "Login único dentro da organização"
+        },
+        "email": {
+          "type": "core.email",
+          "required": true,
+          "label": "E-mail de login/notificações"
+        },
+        "password_hash": {
+          "type": "text",
+          "required": false,
+          "label": "Hash (argon2/bcrypt); NULL quando usa SSO"
+        },
+        "auth_provider": {
+          "type": "text",
+          "required": false,
+          "label": "Origem da autenticação (LOCAL, OIDC, SAML)"
+        },
+        "external_subject": {
+          "type": "text",
+          "required": false,
+          "label": "Identificador no provedor SSO (claim sub)"
+        },
+        "role": {
+          "type": "core.user_role",
+          "required": false,
+          "label": "Perfil de acesso"
+        },
+        "mfa_enabled": {
+          "type": "boolean",
+          "required": false,
+          "label": "Autenticação em dois fatores ativa"
+        },
+        "failed_login_count": {
+          "type": "integer",
+          "required": false,
+          "label": "Tentativas falhas consecutivas"
+        },
+        "locked_until": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Bloqueado até (anti força-bruta)"
+        },
+        "last_login_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Último login com sucesso"
+        },
+        "preferred_language": {
+          "type": "text",
+          "required": false,
+          "label": "Idioma da interface (BCP 47)"
+        },
+        "is_active": {
+          "type": "boolean",
+          "required": false,
+          "label": "Registro ativo? Preferir desativar a apagar"
+        },
+        "created_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Data/hora de criação do registro"
+        },
+        "updated_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Data/hora da última alteração (trigger)"
+        },
+        "created_by": {
+          "type": "bigint",
+          "required": false,
+          "label": "Usuário que criou"
+        },
+        "updated_by": {
+          "type": "bigint",
+          "required": false,
+          "label": "Usuário que alterou por último"
+        },
+        "deleted_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Exclusão lógica (soft delete): preenchido = excluído"
+        }
+      },
+      "pk": "app_user_id"
+    },
+    "person": {
+      "table": "core.person",
+      "fields": {
+        "person_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Identificador interno (chave substituta)"
+        },
+        "public_id": {
+          "type": "uuid",
+          "required": false,
+          "label": "Identificador público (UUID) para APIs, QR codes e links externos"
+        },
+        "organization_id": {
+          "type": "bigint",
+          "required": true,
+          "label": "Organização (tenant) dona do registro",
+          "ref": "organization"
+        },
+        "person_type": {
+          "type": "core.person_type",
+          "required": false,
+          "label": "Tipo de pessoa"
+        },
+        "full_name": {
+          "type": "text",
+          "required": true,
+          "label": "Nome completo"
+        },
+        "document_id": {
+          "type": "text",
+          "required": false,
+          "label": "Documento (CPF) sem máscara — dado pessoal (LGPD)"
+        },
+        "employee_code": {
+          "type": "text",
+          "required": false,
+          "label": "Matrícula"
+        },
+        "email": {
+          "type": "core.email",
+          "required": false,
+          "label": "E-mail"
+        },
+        "phone": {
+          "type": "core.phone",
+          "required": false,
+          "label": "Telefone / WhatsApp"
+        },
+        "job_title": {
+          "type": "text",
+          "required": false,
+          "label": "Cargo"
+        },
+        "home_location_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Sede onde trabalha",
+          "ref": "location"
+        },
+        "license_number": {
+          "type": "text",
+          "required": false,
+          "label": "Nº da CNH (motoristas)"
+        },
+        "license_category": {
+          "type": "text",
+          "required": false,
+          "label": "Categoria da CNH"
+        },
+        "license_expires_on": {
+          "type": "date",
+          "required": false,
+          "label": "Validade da CNH"
+        },
+        "hired_on": {
+          "type": "date",
+          "required": false,
+          "label": "Data de admissão"
+        },
+        "terminated_on": {
+          "type": "date",
+          "required": false,
+          "label": "Data de desligamento"
+        },
+        "is_active": {
+          "type": "boolean",
+          "required": false,
+          "label": "Registro ativo? Preferir desativar a apagar"
+        },
+        "notes": {
+          "type": "text",
+          "required": false,
+          "label": "Observações livres"
+        },
+        "created_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Data/hora de criação do registro"
+        },
+        "updated_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Data/hora da última alteração (trigger)"
+        },
+        "created_by": {
+          "type": "bigint",
+          "required": false,
+          "label": "Usuário que criou"
+        },
+        "updated_by": {
+          "type": "bigint",
+          "required": false,
+          "label": "Usuário que alterou por último"
+        },
+        "deleted_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Exclusão lógica (soft delete): preenchido = excluído"
+        }
+      },
+      "pk": "person_id"
+    },
+    "supplier": {
+      "table": "core.supplier",
+      "fields": {
+        "supplier_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Identificador interno (chave substituta)"
+        },
+        "organization_id": {
+          "type": "bigint",
+          "required": true,
+          "label": "Organização (tenant) dona do registro",
+          "ref": "organization"
+        },
+        "name": {
+          "type": "text",
+          "required": true,
+          "label": "Nome do fornecedor"
+        },
+        "tax_id": {
+          "type": "text",
+          "required": false,
+          "label": "Documento fiscal sem máscara"
+        },
+        "contact_name": {
+          "type": "text",
+          "required": false,
+          "label": "Contato principal"
+        },
+        "email": {
+          "type": "core.email",
+          "required": false,
+          "label": "E-mail de contato"
+        },
+        "phone": {
+          "type": "core.phone",
+          "required": false,
+          "label": "Telefone"
+        },
+        "website": {
+          "type": "text",
+          "required": false,
+          "label": "Site"
+        },
+        "is_active": {
+          "type": "boolean",
+          "required": false,
+          "label": "Registro ativo? Preferir desativar a apagar"
+        },
+        "notes": {
+          "type": "text",
+          "required": false,
+          "label": "Observações livres"
+        },
+        "created_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Data/hora de criação do registro"
+        },
+        "updated_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Data/hora da última alteração (trigger)"
+        },
+        "created_by": {
+          "type": "bigint",
+          "required": false,
+          "label": "Usuário que criou"
+        },
+        "updated_by": {
+          "type": "bigint",
+          "required": false,
+          "label": "Usuário que alterou por último"
+        },
+        "deleted_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Exclusão lógica (soft delete): preenchido = excluído"
+        }
+      },
+      "pk": "supplier_id"
+    },
+    "location": {
+      "table": "core.location",
+      "fields": {
+        "location_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Identificador interno (chave substituta)"
+        },
+        "public_id": {
+          "type": "uuid",
+          "required": false,
+          "label": "Identificador público (UUID) para APIs, QR codes e links externos"
+        },
+        "organization_id": {
+          "type": "bigint",
+          "required": true,
+          "label": "Organização (tenant) dona do registro",
+          "ref": "organization"
+        },
+        "parent_location_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Sede-mãe na hierarquia (ex.: filial → matriz)",
+          "ref": "location"
+        },
+        "code": {
+          "type": "text",
+          "required": true,
+          "label": "Código curto único por organização"
+        },
+        "name": {
+          "type": "text",
+          "required": true,
+          "label": "Nome da sede"
+        },
+        "type": {
+          "type": "core.location_type",
+          "required": false,
+          "label": "Tipo de local"
+        },
+        "address_line": {
+          "type": "text",
+          "required": true,
+          "label": "Logradouro (rua/avenida)"
+        },
+        "number": {
+          "type": "text",
+          "required": false,
+          "label": "Número (texto: aceita S/N, 123A)"
+        },
+        "complement": {
+          "type": "text",
+          "required": false,
+          "label": "Complemento"
+        },
+        "district": {
+          "type": "text",
+          "required": false,
+          "label": "Bairro"
+        },
+        "postal_code": {
+          "type": "core.postal_code",
+          "required": false,
+          "label": "CEP / código postal"
+        },
+        "city": {
+          "type": "text",
+          "required": true,
+          "label": "Cidade"
+        },
+        "state_province": {
+          "type": "text",
+          "required": false,
+          "label": "Estado / província (sigla ou nome)"
+        },
+        "country": {
+          "type": "core.country_code",
+          "required": false,
+          "label": "País (ISO alpha-2)"
+        },
+        "latitude": {
+          "type": "core.latitude",
+          "required": false,
+          "label": "Latitude WGS84"
+        },
+        "longitude": {
+          "type": "core.longitude",
+          "required": false,
+          "label": "Longitude WGS84"
+        },
+        "geofence_radius_m": {
+          "type": "integer",
+          "required": false,
+          "label": "Raio do geofence em metros (alertas de saída de área)"
+        },
+        "timezone": {
+          "type": "text",
+          "required": false,
+          "label": "Fuso horário IANA do local"
+        },
+        "phone": {
+          "type": "core.phone",
+          "required": false,
+          "label": "Telefone da sede"
+        },
+        "email": {
+          "type": "core.email",
+          "required": false,
+          "label": "E-mail da sede"
+        },
+        "manager_person_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Responsável pela sede",
+          "ref": "person"
+        },
+        "cost_center": {
+          "type": "text",
+          "required": false,
+          "label": "Centro de custo"
+        },
+        "operating_hours": {
+          "type": "jsonb",
+          "required": false,
+          "label": "Horário de funcionamento por dia da semana"
+        },
+        "opened_on": {
+          "type": "date",
+          "required": false,
+          "label": "Data de abertura"
+        },
+        "closed_on": {
+          "type": "date",
+          "required": false,
+          "label": "Data de encerramento"
+        },
+        "is_active": {
+          "type": "boolean",
+          "required": false,
+          "label": "Registro ativo? Preferir desativar a apagar"
+        },
+        "notes": {
+          "type": "text",
+          "required": false,
+          "label": "Observações livres"
+        },
+        "created_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Data/hora de criação do registro"
+        },
+        "updated_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Data/hora da última alteração (trigger)"
+        },
+        "created_by": {
+          "type": "bigint",
+          "required": false,
+          "label": "Usuário que criou"
+        },
+        "updated_by": {
+          "type": "bigint",
+          "required": false,
+          "label": "Usuário que alterou por último"
+        },
+        "deleted_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Exclusão lógica (soft delete): preenchido = excluído"
+        }
+      },
+      "pk": "location_id"
+    },
+    "location_zone": {
+      "table": "core.location_zone",
+      "fields": {
+        "location_zone_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Identificador interno (chave substituta)"
+        },
+        "location_id": {
+          "type": "bigint",
+          "required": true,
+          "label": "Sede à qual a zona pertence",
+          "ref": "location"
+        },
+        "code": {
+          "type": "text",
+          "required": true,
+          "label": "Código da zona (único dentro da sede)"
+        },
+        "name": {
+          "type": "text",
+          "required": true,
+          "label": "Nome da zona"
+        },
+        "zone_type": {
+          "type": "core.zone_type",
+          "required": false,
+          "label": "Tipo da zona"
+        },
+        "has_rfid_coverage": {
+          "type": "boolean",
+          "required": false,
+          "label": "Possui cobertura RFID?"
+        },
+        "capacity_vehicles": {
+          "type": "integer",
+          "required": false,
+          "label": "Capacidade de veículos"
+        },
+        "is_active": {
+          "type": "boolean",
+          "required": false,
+          "label": "Registro ativo? Preferir desativar a apagar"
+        },
+        "notes": {
+          "type": "text",
+          "required": false,
+          "label": "Observações livres"
+        },
+        "created_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Data/hora de criação do registro"
+        },
+        "updated_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Data/hora da última alteração (trigger)"
+        },
+        "created_by": {
+          "type": "bigint",
+          "required": false,
+          "label": "Usuário que criou"
+        },
+        "updated_by": {
+          "type": "bigint",
+          "required": false,
+          "label": "Usuário que alterou por último"
+        },
+        "deleted_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Exclusão lógica (soft delete): preenchido = excluído"
+        }
+      },
+      "pk": "location_zone_id"
+    },
+    "vehicle": {
+      "table": "core.vehicle",
+      "fields": {
+        "vehicle_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Identificador interno (chave substituta)"
+        },
+        "public_id": {
+          "type": "uuid",
+          "required": false,
+          "label": "Identificador público (UUID) para APIs, QR codes e links externos"
+        },
+        "organization_id": {
+          "type": "bigint",
+          "required": true,
+          "label": "Organização (tenant) dona do registro",
+          "ref": "organization"
+        },
+        "fleet_code": {
+          "type": "text",
+          "required": true,
+          "label": "Código interno da frota"
+        },
+        "plate": {
+          "type": "core.plate",
+          "required": true,
+          "label": "Placa"
+        },
+        "renavam": {
+          "type": "text",
+          "required": false,
+          "label": "RENAVAM"
+        },
+        "chassis_vin": {
+          "type": "text",
+          "required": false,
+          "label": "Chassi / VIN (17 caracteres)"
+        },
+        "brand": {
+          "type": "text",
+          "required": true,
+          "label": "Marca"
+        },
+        "model": {
+          "type": "text",
+          "required": true,
+          "label": "Modelo"
+        },
+        "year_manufacture": {
+          "type": "smallint",
+          "required": false,
+          "label": "Ano de fabricação"
+        },
+        "year_model": {
+          "type": "smallint",
+          "required": false,
+          "label": "Ano do modelo"
+        },
+        "color": {
+          "type": "text",
+          "required": false,
+          "label": "Cor"
+        },
+        "category": {
+          "type": "core.vehicle_category",
+          "required": false,
+          "label": "Categoria do veículo"
+        },
+        "fuel_type": {
+          "type": "core.fuel_type",
+          "required": false,
+          "label": "Combustível"
+        },
+        "ownership_type": {
+          "type": "core.ownership_type",
+          "required": false,
+          "label": "Tipo de posse"
+        },
+        "status": {
+          "type": "core.vehicle_status",
+          "required": false,
+          "label": "Situação operacional"
+        },
+        "base_location_id": {
+          "type": "bigint",
+          "required": true,
+          "label": "Sede base (a qual o veículo está atrelado)",
+          "ref": "location"
+        },
+        "current_location_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Local onde o veículo está agora (NULL = em rota)",
+          "ref": "location"
+        },
+        "current_zone_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Zona atual dentro da sede",
+          "ref": "location_zone"
+        },
+        "default_kit_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Kit padrão de equipamentos esperado neste veículo",
+          "ref": "equipment_kit"
+        },
+        "default_driver_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Motorista habitual",
+          "ref": "person"
+        },
+        "capacity_kg": {
+          "type": "numeric(10,2)",
+          "required": false,
+          "label": "Capacidade de carga (kg)"
+        },
+        "capacity_m3": {
+          "type": "numeric(8,2)",
+          "required": false,
+          "label": "Volume de carga (m³)"
+        },
+        "seats": {
+          "type": "smallint",
+          "required": false,
+          "label": "Nº de assentos"
+        },
+        "odometer_km": {
+          "type": "numeric(10,1)",
+          "required": false,
+          "label": "Hodômetro (km)"
+        },
+        "odometer_updated_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Quando o hodômetro foi atualizado"
+        },
+        "last_latitude": {
+          "type": "core.latitude",
+          "required": false,
+          "label": "Última posição GPS (telemetria)"
+        },
+        "last_longitude": {
+          "type": "core.longitude",
+          "required": false,
+          "label": "Última posição GPS (telemetria)"
+        },
+        "last_position_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Data/hora da última posição"
+        },
+        "telematics_device_id": {
+          "type": "text",
+          "required": false,
+          "label": "ID do rastreador/telemática"
+        },
+        "insurance_policy_number": {
+          "type": "text",
+          "required": false,
+          "label": "Apólice de seguro"
+        },
+        "insurance_expires_on": {
+          "type": "date",
+          "required": false,
+          "label": "Vencimento do seguro"
+        },
+        "licensing_expires_on": {
+          "type": "date",
+          "required": false,
+          "label": "Vencimento do licenciamento"
+        },
+        "acquired_on": {
+          "type": "date",
+          "required": false,
+          "label": "Data de aquisição"
+        },
+        "acquisition_cost": {
+          "type": "numeric(14,2)",
+          "required": false,
+          "label": "Custo de aquisição"
+        },
+        "currency": {
+          "type": "char(3)",
+          "required": false,
+          "label": "Moeda (ISO 4217)"
+        },
+        "sold_on": {
+          "type": "date",
+          "required": false,
+          "label": "Data de venda/baixa"
+        },
+        "is_active": {
+          "type": "boolean",
+          "required": false,
+          "label": "Registro ativo? Preferir desativar a apagar"
+        },
+        "notes": {
+          "type": "text",
+          "required": false,
+          "label": "Observações livres"
+        },
+        "created_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Data/hora de criação do registro"
+        },
+        "updated_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Data/hora da última alteração (trigger)"
+        },
+        "created_by": {
+          "type": "bigint",
+          "required": false,
+          "label": "Usuário que criou"
+        },
+        "updated_by": {
+          "type": "bigint",
+          "required": false,
+          "label": "Usuário que alterou por último"
+        },
+        "deleted_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Exclusão lógica (soft delete): preenchido = excluído"
+        }
+      },
+      "pk": "vehicle_id"
+    },
+    "vehicle_compartment": {
+      "table": "core.vehicle_compartment",
+      "fields": {
+        "vehicle_compartment_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Identificador interno (chave substituta)"
+        },
+        "vehicle_id": {
+          "type": "bigint",
+          "required": true,
+          "label": "Veículo",
+          "ref": "vehicle"
+        },
+        "code": {
+          "type": "text",
+          "required": true,
+          "label": "Código (único dentro do veículo)"
+        },
+        "name": {
+          "type": "text",
+          "required": true,
+          "label": "Nome do compartimento"
+        },
+        "compartment_type": {
+          "type": "core.compartment_type",
+          "required": false,
+          "label": "Tipo"
+        },
+        "is_rfid_monitored": {
+          "type": "boolean",
+          "required": false,
+          "label": "Há antena/leitor cobrindo este compartimento?"
+        },
+        "max_weight_kg": {
+          "type": "numeric(8,2)",
+          "required": false,
+          "label": "Peso máximo (kg)"
+        },
+        "notes": {
+          "type": "text",
+          "required": false,
+          "label": "Observações livres"
+        },
+        "created_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Data/hora de criação do registro"
+        },
+        "updated_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Data/hora da última alteração (trigger)"
+        },
+        "created_by": {
+          "type": "bigint",
+          "required": false,
+          "label": "Usuário que criou"
+        },
+        "updated_by": {
+          "type": "bigint",
+          "required": false,
+          "label": "Usuário que alterou por último"
+        },
+        "deleted_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Exclusão lógica (soft delete): preenchido = excluído"
+        }
+      },
+      "pk": "vehicle_compartment_id"
+    },
+    "equipment_category": {
+      "table": "core.equipment_category",
+      "fields": {
+        "equipment_category_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Identificador interno (chave substituta)"
+        },
+        "organization_id": {
+          "type": "bigint",
+          "required": true,
+          "label": "Organização (tenant) dona do registro",
+          "ref": "organization"
+        },
+        "parent_category_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Categoria-mãe",
+          "ref": "equipment_category"
+        },
+        "code": {
+          "type": "text",
+          "required": true,
+          "label": "Código da categoria"
+        },
+        "name": {
+          "type": "text",
+          "required": true,
+          "label": "Nome da categoria"
+        },
+        "description": {
+          "type": "text",
+          "required": false,
+          "label": "Descrição"
+        },
+        "is_critical": {
+          "type": "boolean",
+          "required": false,
+          "label": "Item crítico (gera alerta de alta severidade se ausente)"
+        },
+        "requires_calibration": {
+          "type": "boolean",
+          "required": false,
+          "label": "Exige calibração periódica?"
+        },
+        "calibration_interval_days": {
+          "type": "integer",
+          "required": false,
+          "label": "Intervalo de calibração (dias)"
+        },
+        "maintenance_interval_days": {
+          "type": "integer",
+          "required": false,
+          "label": "Intervalo de manutenção preventiva (dias)"
+        },
+        "default_tag_type": {
+          "type": "rfid.tag_type",
+          "required": false,
+          "label": "Tipo de tag recomendado"
+        },
+        "default_tag_form_factor": {
+          "type": "rfid.tag_form_factor",
+          "required": false,
+          "label": "Formato de tag recomendado"
+        },
+        "is_active": {
+          "type": "boolean",
+          "required": false,
+          "label": "Registro ativo? Preferir desativar a apagar"
+        },
+        "created_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Data/hora de criação do registro"
+        },
+        "updated_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Data/hora da última alteração (trigger)"
+        },
+        "created_by": {
+          "type": "bigint",
+          "required": false,
+          "label": "Usuário que criou"
+        },
+        "updated_by": {
+          "type": "bigint",
+          "required": false,
+          "label": "Usuário que alterou por último"
+        },
+        "deleted_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Exclusão lógica (soft delete): preenchido = excluído"
+        }
+      },
+      "pk": "equipment_category_id"
+    },
+    "equipment_model": {
+      "table": "core.equipment_model",
+      "fields": {
+        "equipment_model_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Identificador interno (chave substituta)"
+        },
+        "organization_id": {
+          "type": "bigint",
+          "required": true,
+          "label": "Organização (tenant) dona do registro",
+          "ref": "organization"
+        },
+        "equipment_category_id": {
+          "type": "bigint",
+          "required": true,
+          "label": "Categoria",
+          "ref": "equipment_category"
+        },
+        "manufacturer": {
+          "type": "text",
+          "required": true,
+          "label": "Fabricante"
+        },
+        "model_name": {
+          "type": "text",
+          "required": true,
+          "label": "Nome do modelo"
+        },
+        "part_number": {
+          "type": "text",
+          "required": false,
+          "label": "Código do fabricante (P/N)"
+        },
+        "description": {
+          "type": "text",
+          "required": false,
+          "label": "Descrição"
+        },
+        "specs": {
+          "type": "jsonb",
+          "required": false,
+          "label": "Especificações técnicas livres"
+        },
+        "weight_kg": {
+          "type": "numeric(8,3)",
+          "required": false,
+          "label": "Peso (kg)"
+        },
+        "length_mm": {
+          "type": "integer",
+          "required": false,
+          "label": "Comprimento (mm)"
+        },
+        "width_mm": {
+          "type": "integer",
+          "required": false,
+          "label": "Largura (mm)"
+        },
+        "height_mm": {
+          "type": "integer",
+          "required": false,
+          "label": "Altura (mm)"
+        },
+        "unit_cost": {
+          "type": "numeric(14,2)",
+          "required": false,
+          "label": "Custo unitário de referência"
+        },
+        "currency": {
+          "type": "char(3)",
+          "required": false,
+          "label": "Moeda"
+        },
+        "datasheet_url": {
+          "type": "text",
+          "required": false,
+          "label": "Link do datasheet"
+        },
+        "is_active": {
+          "type": "boolean",
+          "required": false,
+          "label": "Registro ativo? Preferir desativar a apagar"
+        },
+        "created_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Data/hora de criação do registro"
+        },
+        "updated_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Data/hora da última alteração (trigger)"
+        },
+        "created_by": {
+          "type": "bigint",
+          "required": false,
+          "label": "Usuário que criou"
+        },
+        "updated_by": {
+          "type": "bigint",
+          "required": false,
+          "label": "Usuário que alterou por último"
+        },
+        "deleted_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Exclusão lógica (soft delete): preenchido = excluído"
+        }
+      },
+      "pk": "equipment_model_id"
+    },
+    "equipment": {
+      "table": "core.equipment",
+      "fields": {
+        "equipment_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Identificador interno (chave substituta)"
+        },
+        "public_id": {
+          "type": "uuid",
+          "required": false,
+          "label": "Identificador público (UUID) para APIs, QR codes e links externos"
+        },
+        "organization_id": {
+          "type": "bigint",
+          "required": true,
+          "label": "Organização (tenant) dona do registro",
+          "ref": "organization"
+        },
+        "equipment_model_id": {
+          "type": "bigint",
+          "required": true,
+          "label": "Modelo do equipamento",
+          "ref": "equipment_model"
+        },
+        "asset_tag": {
+          "type": "text",
+          "required": true,
+          "label": "Nº de patrimônio (único por organização)"
+        },
+        "serial_number": {
+          "type": "text",
+          "required": false,
+          "label": "Nº de série do fabricante"
+        },
+        "name": {
+          "type": "text",
+          "required": true,
+          "label": "Nome/apelido do equipamento"
+        },
+        "description": {
+          "type": "text",
+          "required": false,
+          "label": "Descrição"
+        },
+        "status": {
+          "type": "core.equipment_status",
+          "required": false,
+          "label": "Situação atual"
+        },
+        "condition": {
+          "type": "core.equipment_condition",
+          "required": false,
+          "label": "Estado físico"
+        },
+        "is_critical": {
+          "type": "boolean",
+          "required": false,
+          "label": "Crítico? (sobrepõe a regra da categoria)"
+        },
+        "home_location_id": {
+          "type": "bigint",
+          "required": true,
+          "label": "Sede \"dona\" do equipamento",
+          "ref": "location"
+        },
+        "current_location_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Sede onde está agora",
+          "ref": "location"
+        },
+        "current_vehicle_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Veículo atual (cache do vínculo aberto em ops.equipment_assignment)",
+          "ref": "vehicle"
+        },
+        "current_compartment_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Compartimento atual",
+          "ref": "vehicle_compartment"
+        },
+        "custodian_person_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Pessoa responsável (termo de responsabilidade)",
+          "ref": "person"
+        },
+        "current_tag_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Tag primária ativa (cache de rfid.tag_binding)",
+          "ref": "tag"
+        },
+        "supplier_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Fornecedor da compra",
+          "ref": "supplier"
+        },
+        "acquired_on": {
+          "type": "date",
+          "required": false,
+          "label": "Data de aquisição"
+        },
+        "acquisition_cost": {
+          "type": "numeric(14,2)",
+          "required": false,
+          "label": "Custo de aquisição"
+        },
+        "currency": {
+          "type": "char(3)",
+          "required": false,
+          "label": "Moeda"
+        },
+        "invoice_number": {
+          "type": "text",
+          "required": false,
+          "label": "Nota fiscal de compra"
+        },
+        "warranty_expires_on": {
+          "type": "date",
+          "required": false,
+          "label": "Fim da garantia"
+        },
+        "last_inspection_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Última inspeção"
+        },
+        "next_calibration_due_on": {
+          "type": "date",
+          "required": false,
+          "label": "Próxima calibração"
+        },
+        "next_maintenance_due_on": {
+          "type": "date",
+          "required": false,
+          "label": "Próxima manutenção preventiva"
+        },
+        "last_seen_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Última leitura RFID do equipamento"
+        },
+        "last_seen_reader_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Leitor da última leitura",
+          "ref": "reader"
+        },
+        "last_seen_location_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Sede da última leitura",
+          "ref": "location"
+        },
+        "last_seen_vehicle_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Veículo da última leitura",
+          "ref": "vehicle"
+        },
+        "disposed_on": {
+          "type": "date",
+          "required": false,
+          "label": "Data de baixa"
+        },
+        "disposal_reason": {
+          "type": "text",
+          "required": false,
+          "label": "Motivo da baixa"
+        },
+        "notes": {
+          "type": "text",
+          "required": false,
+          "label": "Observações livres"
+        },
+        "created_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Data/hora de criação do registro"
+        },
+        "updated_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Data/hora da última alteração (trigger)"
+        },
+        "created_by": {
+          "type": "bigint",
+          "required": false,
+          "label": "Usuário que criou"
+        },
+        "updated_by": {
+          "type": "bigint",
+          "required": false,
+          "label": "Usuário que alterou por último"
+        },
+        "deleted_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Exclusão lógica (soft delete): preenchido = excluído"
+        }
+      },
+      "pk": "equipment_id"
+    },
+    "tag": {
+      "table": "rfid.tag",
+      "fields": {
+        "tag_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Identificador interno (chave substituta)"
+        },
+        "organization_id": {
+          "type": "bigint",
+          "required": true,
+          "label": "Organização (tenant) dona do registro",
+          "ref": "organization"
+        },
+        "epc": {
+          "type": "rfid.epc_hex",
+          "required": true,
+          "label": "EPC gravado na tag (hex maiúsculo)"
+        },
+        "tid": {
+          "type": "rfid.tid_hex",
+          "required": false,
+          "label": "TID do chip (único, imutável — anticlonagem)"
+        },
+        "tag_type": {
+          "type": "rfid.tag_type",
+          "required": false,
+          "label": "Tecnologia da tag"
+        },
+        "form_factor": {
+          "type": "rfid.tag_form_factor",
+          "required": false,
+          "label": "Formato físico"
+        },
+        "manufacturer": {
+          "type": "text",
+          "required": false,
+          "label": "Fabricante da tag"
+        },
+        "chip_model": {
+          "type": "text",
+          "required": false,
+          "label": "Modelo do chip"
+        },
+        "memory_user_bits": {
+          "type": "integer",
+          "required": false,
+          "label": "Memória de usuário (bits)"
+        },
+        "printed_code": {
+          "type": "text",
+          "required": false,
+          "label": "Código impresso na etiqueta (QR/barras/serial visual)"
+        },
+        "lot_number": {
+          "type": "text",
+          "required": false,
+          "label": "Lote de compra da tag"
+        },
+        "status": {
+          "type": "rfid.tag_status",
+          "required": false,
+          "label": "Ciclo de vida da tag"
+        },
+        "is_locked": {
+          "type": "boolean",
+          "required": false,
+          "label": "Memória travada (lock) contra regravação?"
+        },
+        "access_password_enc": {
+          "type": "bytea",
+          "required": false,
+          "label": "Senha de acesso criptografada (nunca em texto puro)"
+        },
+        "kill_password_enc": {
+          "type": "bytea",
+          "required": false,
+          "label": "Senha de kill criptografada"
+        },
+        "encoded_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Quando o EPC foi gravado"
+        },
+        "activated_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Quando entrou em operação"
+        },
+        "retired_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Quando foi aposentada"
+        },
+        "retired_reason": {
+          "type": "text",
+          "required": false,
+          "label": "Motivo da aposentadoria"
+        },
+        "battery_pct": {
+          "type": "smallint",
+          "required": false,
+          "label": "Bateria (%) — só tags ativas"
+        },
+        "last_seen_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Última leitura da tag"
+        },
+        "last_seen_reader_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Último leitor",
+          "ref": "reader"
+        },
+        "last_rssi_dbm": {
+          "type": "rfid.rssi_dbm",
+          "required": false,
+          "label": "RSSI da última leitura"
+        },
+        "read_count_total": {
+          "type": "bigint",
+          "required": false,
+          "label": "Total de leituras acumulado (contador aproximado)"
+        },
+        "notes": {
+          "type": "text",
+          "required": false,
+          "label": "Observações livres"
+        },
+        "created_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Data/hora de criação do registro"
+        },
+        "updated_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Data/hora da última alteração (trigger)"
+        },
+        "created_by": {
+          "type": "bigint",
+          "required": false,
+          "label": "Usuário que criou"
+        },
+        "updated_by": {
+          "type": "bigint",
+          "required": false,
+          "label": "Usuário que alterou por último"
+        },
+        "deleted_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Exclusão lógica (soft delete): preenchido = excluído"
+        }
+      },
+      "pk": "tag_id"
+    },
+    "tag_binding": {
+      "table": "rfid.tag_binding",
+      "fields": {
+        "tag_binding_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Identificador interno (chave substituta)"
+        },
+        "tag_id": {
+          "type": "bigint",
+          "required": true,
+          "label": "Tag",
+          "ref": "tag"
+        },
+        "entity_type": {
+          "type": "rfid.binding_entity",
+          "required": false,
+          "label": "Tipo da entidade vinculada"
+        },
+        "equipment_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Equipamento (quando entity_type = EQUIPMENT)",
+          "ref": "equipment"
+        },
+        "vehicle_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Veículo (quando entity_type = VEHICLE)",
+          "ref": "vehicle"
+        },
+        "person_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Pessoa (quando entity_type = PERSON)",
+          "ref": "person"
+        },
+        "location_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Sede (quando entity_type = LOCATION)",
+          "ref": "location"
+        },
+        "is_primary": {
+          "type": "boolean",
+          "required": false,
+          "label": "Tag principal (permite tags redundantes por item)"
+        },
+        "bound_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Início do vínculo"
+        },
+        "unbound_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Fim do vínculo (NULL = vigente)"
+        },
+        "unbind_reason": {
+          "type": "text",
+          "required": false,
+          "label": "Motivo do desvínculo"
+        },
+        "is_current": {
+          "type": "boolean",
+          "required": false,
+          "label": "Vínculo vigente (coluna gerada)"
+        },
+        "notes": {
+          "type": "text",
+          "required": false,
+          "label": "Observações livres"
+        },
+        "created_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Data/hora de criação do registro"
+        },
+        "updated_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Data/hora da última alteração (trigger)"
+        },
+        "created_by": {
+          "type": "bigint",
+          "required": false,
+          "label": "Usuário que criou"
+        },
+        "updated_by": {
+          "type": "bigint",
+          "required": false,
+          "label": "Usuário que alterou por último"
+        }
+      },
+      "pk": "tag_binding_id"
+    },
+    "reader": {
+      "table": "rfid.reader",
+      "fields": {
+        "reader_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Identificador interno (chave substituta)"
+        },
+        "organization_id": {
+          "type": "bigint",
+          "required": true,
+          "label": "Organização (tenant) dona do registro",
+          "ref": "organization"
+        },
+        "location_id": {
+          "type": "bigint",
+          "required": true,
+          "label": "Sede onde está instalado/lotado",
+          "ref": "location"
+        },
+        "zone_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Zona de instalação",
+          "ref": "location_zone"
+        },
+        "vehicle_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Veículo (se embarcado)",
+          "ref": "vehicle"
+        },
+        "supplier_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Fornecedor",
+          "ref": "supplier"
+        },
+        "code": {
+          "type": "text",
+          "required": true,
+          "label": "Código único por organização"
+        },
+        "name": {
+          "type": "text",
+          "required": true,
+          "label": "Nome"
+        },
+        "reader_type": {
+          "type": "rfid.reader_type",
+          "required": false,
+          "label": "Tipo de leitor"
+        },
+        "manufacturer": {
+          "type": "text",
+          "required": false,
+          "label": "Fabricante"
+        },
+        "model": {
+          "type": "text",
+          "required": false,
+          "label": "Modelo"
+        },
+        "serial_number": {
+          "type": "text",
+          "required": false,
+          "label": "Nº de série"
+        },
+        "mac_address": {
+          "type": "macaddr",
+          "required": false,
+          "label": "MAC"
+        },
+        "ip_address": {
+          "type": "inet",
+          "required": false,
+          "label": "IP configurado"
+        },
+        "hostname": {
+          "type": "text",
+          "required": false,
+          "label": "Hostname"
+        },
+        "port": {
+          "type": "integer",
+          "required": false,
+          "label": "Porta de comunicação"
+        },
+        "protocol": {
+          "type": "rfid.reader_protocol",
+          "required": false,
+          "label": "Protocolo de integração"
+        },
+        "firmware_version": {
+          "type": "text",
+          "required": false,
+          "label": "Versão de firmware"
+        },
+        "rf_region": {
+          "type": "rfid.rf_region",
+          "required": false,
+          "label": "Região regulatória RF"
+        },
+        "antenna_count": {
+          "type": "smallint",
+          "required": false,
+          "label": "Quantidade de portas de antena"
+        },
+        "max_tx_power_dbm": {
+          "type": "rfid.power_dbm",
+          "required": false,
+          "label": "Potência máxima configurada"
+        },
+        "default_direction": {
+          "type": "rfid.read_direction",
+          "required": false,
+          "label": "Sentido padrão das leituras (portal de entrada/saída)"
+        },
+        "status": {
+          "type": "rfid.reader_status",
+          "required": false,
+          "label": "Status operacional"
+        },
+        "last_heartbeat_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Último heartbeat recebido"
+        },
+        "last_ip": {
+          "type": "inet",
+          "required": false,
+          "label": "Último IP visto"
+        },
+        "api_key_hash": {
+          "type": "text",
+          "required": false,
+          "label": "Hash da chave de API do leitor (ingestão)"
+        },
+        "config": {
+          "type": "jsonb",
+          "required": false,
+          "label": "Configuração (modo de leitura, sessão, filtros, dwell)"
+        },
+        "installed_on": {
+          "type": "date",
+          "required": false,
+          "label": "Data de instalação"
+        },
+        "warranty_expires_on": {
+          "type": "date",
+          "required": false,
+          "label": "Fim da garantia"
+        },
+        "is_active": {
+          "type": "boolean",
+          "required": false,
+          "label": "Registro ativo? Preferir desativar a apagar"
+        },
+        "notes": {
+          "type": "text",
+          "required": false,
+          "label": "Observações livres"
+        },
+        "created_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Data/hora de criação do registro"
+        },
+        "updated_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Data/hora da última alteração (trigger)"
+        },
+        "created_by": {
+          "type": "bigint",
+          "required": false,
+          "label": "Usuário que criou"
+        },
+        "updated_by": {
+          "type": "bigint",
+          "required": false,
+          "label": "Usuário que alterou por último"
+        },
+        "deleted_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Exclusão lógica (soft delete): preenchido = excluído"
+        }
+      },
+      "pk": "reader_id"
+    },
+    "antenna": {
+      "table": "rfid.antenna",
+      "fields": {
+        "antenna_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Identificador interno (chave substituta)"
+        },
+        "reader_id": {
+          "type": "bigint",
+          "required": true,
+          "label": "Leitor",
+          "ref": "reader"
+        },
+        "port_number": {
+          "type": "smallint",
+          "required": true,
+          "label": "Porta no leitor (1..N)"
+        },
+        "name": {
+          "type": "text",
+          "required": false,
+          "label": "Nome"
+        },
+        "zone_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Zona coberta",
+          "ref": "location_zone"
+        },
+        "gain_dbi": {
+          "type": "numeric(4,1)",
+          "required": false,
+          "label": "Ganho (dBi)"
+        },
+        "polarization": {
+          "type": "rfid.antenna_polarization",
+          "required": false,
+          "label": "Polarização"
+        },
+        "tx_power_dbm": {
+          "type": "rfid.power_dbm",
+          "required": false,
+          "label": "Potência específica da antena (sobrepõe a do leitor)"
+        },
+        "rx_sensitivity_dbm": {
+          "type": "numeric(5,1)",
+          "required": false,
+          "label": "Sensibilidade de recepção (dBm)"
+        },
+        "beam_angle_deg": {
+          "type": "smallint",
+          "required": false,
+          "label": "Abertura do feixe (graus)"
+        },
+        "mounting_position": {
+          "type": "text",
+          "required": false,
+          "label": "Descrição da posição"
+        },
+        "mounting_height_cm": {
+          "type": "integer",
+          "required": false,
+          "label": "Altura de instalação (cm)"
+        },
+        "azimuth_deg": {
+          "type": "smallint",
+          "required": false,
+          "label": "Azimute (graus)"
+        },
+        "tilt_deg": {
+          "type": "smallint",
+          "required": false,
+          "label": "Inclinação (graus)"
+        },
+        "cable_loss_db": {
+          "type": "numeric(4,1)",
+          "required": false,
+          "label": "Perda do cabo (dB)"
+        },
+        "is_enabled": {
+          "type": "boolean",
+          "required": false,
+          "label": "Antena habilitada?"
+        },
+        "notes": {
+          "type": "text",
+          "required": false,
+          "label": "Observações livres"
+        },
+        "created_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Data/hora de criação do registro"
+        },
+        "updated_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Data/hora da última alteração (trigger)"
+        },
+        "created_by": {
+          "type": "bigint",
+          "required": false,
+          "label": "Usuário que criou"
+        },
+        "updated_by": {
+          "type": "bigint",
+          "required": false,
+          "label": "Usuário que alterou por último"
+        },
+        "deleted_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Exclusão lógica (soft delete): preenchido = excluído"
+        }
+      },
+      "pk": "antenna_id"
+    },
+    "scan_session": {
+      "table": "rfid.scan_session",
+      "fields": {
+        "session_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Identificador da sessão"
+        },
+        "public_id": {
+          "type": "uuid",
+          "required": false,
+          "label": "Identificador público (UUID) para APIs, QR codes e links externos"
+        },
+        "organization_id": {
+          "type": "bigint",
+          "required": true,
+          "label": "Organização (tenant) dona do registro",
+          "ref": "organization"
+        },
+        "session_type": {
+          "type": "rfid.session_type",
+          "required": true,
+          "label": "Tipo de sessão"
+        },
+        "status": {
+          "type": "rfid.session_status",
+          "required": false,
+          "label": "Status"
+        },
+        "vehicle_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Veículo conferido",
+          "ref": "vehicle"
+        },
+        "location_id": {
+          "type": "bigint",
+          "required": true,
+          "label": "Sede onde ocorre",
+          "ref": "location"
+        },
+        "zone_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Zona",
+          "ref": "location_zone"
+        },
+        "reader_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Leitor/coletor utilizado",
+          "ref": "reader"
+        },
+        "operator_person_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Quem executou a conferência",
+          "ref": "person"
+        },
+        "driver_person_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Motorista que assume/devolve o veículo",
+          "ref": "person"
+        },
+        "equipment_kit_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Kit esperado usado na comparação",
+          "ref": "equipment_kit"
+        },
+        "started_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Início"
+        },
+        "ended_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Fim"
+        },
+        "expected_count": {
+          "type": "integer",
+          "required": false,
+          "label": "Qtd. esperada (cache)"
+        },
+        "found_count": {
+          "type": "integer",
+          "required": false,
+          "label": "Qtd. OK (cache)"
+        },
+        "missing_count": {
+          "type": "integer",
+          "required": false,
+          "label": "Qtd. MISSING (cache)"
+        },
+        "extra_count": {
+          "type": "integer",
+          "required": false,
+          "label": "Qtd. EXTRA (cache)"
+        },
+        "unknown_count": {
+          "type": "integer",
+          "required": false,
+          "label": "Qtd. UNKNOWN_TAG (cache)"
+        },
+        "is_compliant": {
+          "type": "boolean",
+          "required": false,
+          "label": "Conforme? (todos OK) — preenchido ao concluir"
+        },
+        "odometer_km": {
+          "type": "numeric(10,1)",
+          "required": false,
+          "label": "Hodômetro no momento"
+        },
+        "latitude": {
+          "type": "core.latitude",
+          "required": false,
+          "label": "Latitude WGS84"
+        },
+        "longitude": {
+          "type": "core.longitude",
+          "required": false,
+          "label": "Longitude WGS84"
+        },
+        "device_id": {
+          "type": "text",
+          "required": false,
+          "label": "ID do coletor/app"
+        },
+        "app_version": {
+          "type": "text",
+          "required": false,
+          "label": "Versão do app"
+        },
+        "client_session_uuid": {
+          "type": "uuid",
+          "required": false,
+          "label": "UUID gerado no cliente (idempotência em sincronização offline)"
+        },
+        "signed_by_person_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Quem assinou/aceitou o resultado",
+          "ref": "person"
+        },
+        "signed_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Quando assinou"
+        },
+        "notes": {
+          "type": "text",
+          "required": false,
+          "label": "Observações livres"
+        },
+        "created_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Data/hora de criação do registro"
+        },
+        "updated_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Data/hora da última alteração (trigger)"
+        },
+        "created_by": {
+          "type": "bigint",
+          "required": false,
+          "label": "Usuário que criou"
+        },
+        "updated_by": {
+          "type": "bigint",
+          "required": false,
+          "label": "Usuário que alterou por último"
+        }
+      },
+      "pk": "session_id"
+    },
+    "scan_result": {
+      "table": "rfid.scan_result",
+      "fields": {
+        "scan_result_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Identificador interno (chave substituta)"
+        },
+        "session_id": {
+          "type": "bigint",
+          "required": true,
+          "label": "Sessão",
+          "ref": "scan_session"
+        },
+        "result_status": {
+          "type": "rfid.result_status",
+          "required": true,
+          "label": "Resultado da conferência do item"
+        },
+        "equipment_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Equipamento (NULL se tag desconhecida)",
+          "ref": "equipment"
+        },
+        "tag_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Tag cadastrada (NULL se desconhecida)",
+          "ref": "tag"
+        },
+        "epc": {
+          "type": "rfid.epc_hex",
+          "required": false,
+          "label": "EPC lido (obrigatório para UNKNOWN_TAG)"
+        },
+        "expected_vehicle_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Veículo ao qual o item deveria estar atrelado",
+          "ref": "vehicle"
+        },
+        "found_vehicle_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Veículo onde o item foi lido",
+          "ref": "vehicle"
+        },
+        "antenna_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Antena com melhor leitura",
+          "ref": "antenna"
+        },
+        "first_read_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Primeira leitura na sessão"
+        },
+        "last_read_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Última leitura na sessão"
+        },
+        "read_count": {
+          "type": "integer",
+          "required": false,
+          "label": "Nº de leituras"
+        },
+        "max_rssi_dbm": {
+          "type": "rfid.rssi_dbm",
+          "required": false,
+          "label": "Maior RSSI"
+        },
+        "avg_rssi_dbm": {
+          "type": "numeric(5,1)",
+          "required": false,
+          "label": "RSSI médio"
+        },
+        "resolution_status": {
+          "type": "rfid.resolution_status",
+          "required": false,
+          "label": "Tratativa da divergência"
+        },
+        "resolved_by": {
+          "type": "bigint",
+          "required": false,
+          "label": "Quem tratou",
+          "ref": "app_user"
+        },
+        "resolved_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Quando tratou"
+        },
+        "resolution_note": {
+          "type": "text",
+          "required": false,
+          "label": "Justificativa"
+        },
+        "alert_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Alerta gerado",
+          "ref": "alert"
+        },
+        "created_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Data/hora de criação do registro"
+        }
+      },
+      "pk": "scan_result_id"
+    },
+    "read_event": {
+      "table": "rfid.read_event",
+      "fields": {
+        "read_event_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Identificador da leitura"
+        },
+        "read_at": {
+          "type": "timestamptz",
+          "required": true,
+          "label": "Momento da leitura (relógio do leitor) — chave de partição"
+        },
+        "received_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Momento em que o servidor recebeu"
+        },
+        "reader_id": {
+          "type": "bigint",
+          "required": true,
+          "label": "Leitor",
+          "ref": "reader"
+        },
+        "antenna_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Antena",
+          "ref": "antenna"
+        },
+        "session_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Sessão de conferência (se houver)",
+          "ref": "scan_session"
+        },
+        "tag_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Tag cadastrada (NULL = EPC desconhecido)",
+          "ref": "tag"
+        },
+        "epc": {
+          "type": "rfid.epc_hex",
+          "required": true,
+          "label": "EPC lido"
+        },
+        "tid": {
+          "type": "rfid.tid_hex",
+          "required": false,
+          "label": "TID lido (se o leitor retornar)"
+        },
+        "rssi_dbm": {
+          "type": "rfid.rssi_dbm",
+          "required": false,
+          "label": "RSSI"
+        },
+        "phase_angle_deg": {
+          "type": "numeric(5,2)",
+          "required": false,
+          "label": "Ângulo de fase (localização/direção)"
+        },
+        "doppler_hz": {
+          "type": "numeric(8,2)",
+          "required": false,
+          "label": "Doppler (movimento)"
+        },
+        "channel_index": {
+          "type": "smallint",
+          "required": false,
+          "label": "Canal RF"
+        },
+        "frequency_mhz": {
+          "type": "numeric(7,3)",
+          "required": false,
+          "label": "Frequência (MHz)"
+        },
+        "read_count": {
+          "type": "smallint",
+          "required": false,
+          "label": "Leituras agregadas nesta janela"
+        },
+        "direction": {
+          "type": "rfid.read_direction",
+          "required": false,
+          "label": "Sentido inferido (portal)"
+        },
+        "source": {
+          "type": "rfid.read_source",
+          "required": false,
+          "label": "Origem da leitura"
+        },
+        "location_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Sede resolvida no momento",
+          "ref": "location"
+        },
+        "vehicle_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Veículo associado à leitura (leitor embarcado/portal)",
+          "ref": "vehicle"
+        },
+        "latitude": {
+          "type": "core.latitude",
+          "required": false,
+          "label": "Latitude WGS84"
+        },
+        "longitude": {
+          "type": "core.longitude",
+          "required": false,
+          "label": "Longitude WGS84"
+        },
+        "is_processed": {
+          "type": "boolean",
+          "required": false,
+          "label": "Já processada pelo motor de regras?"
+        },
+        "processed_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Quando foi processada"
+        },
+        "raw_payload": {
+          "type": "jsonb",
+          "required": false,
+          "label": "Payload original do leitor (depuração)"
+        }
+      },
+      "pk": "read_event_id"
+    },
+    "reader_heartbeat": {
+      "table": "rfid.reader_heartbeat",
+      "fields": {
+        "heartbeat_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Identificador"
+        },
+        "received_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Momento do recebimento — chave de partição"
+        },
+        "reader_id": {
+          "type": "bigint",
+          "required": true,
+          "label": "Leitor",
+          "ref": "reader"
+        },
+        "status": {
+          "type": "rfid.reader_status",
+          "required": false,
+          "label": "Status informado"
+        },
+        "cpu_pct": {
+          "type": "numeric(5,2)",
+          "required": false,
+          "label": "Uso de CPU (%)"
+        },
+        "memory_pct": {
+          "type": "numeric(5,2)",
+          "required": false,
+          "label": "Uso de memória (%)"
+        },
+        "temperature_c": {
+          "type": "numeric(5,2)",
+          "required": false,
+          "label": "Temperatura (°C)"
+        },
+        "uptime_seconds": {
+          "type": "bigint",
+          "required": false,
+          "label": "Tempo ligado (s)"
+        },
+        "firmware_version": {
+          "type": "text",
+          "required": false,
+          "label": "Firmware informado"
+        },
+        "ip_address": {
+          "type": "inet",
+          "required": false,
+          "label": "IP informado"
+        },
+        "antennas_connected": {
+          "type": "smallint",
+          "required": false,
+          "label": "Antenas conectadas"
+        },
+        "reads_last_minute": {
+          "type": "integer",
+          "required": false,
+          "label": "Leituras no último minuto"
+        },
+        "error_code": {
+          "type": "text",
+          "required": false,
+          "label": "Código de erro"
+        },
+        "error_message": {
+          "type": "text",
+          "required": false,
+          "label": "Mensagem de erro"
+        },
+        "raw_payload": {
+          "type": "jsonb",
+          "required": false,
+          "label": "Payload original"
+        }
+      },
+      "pk": "heartbeat_id"
+    },
+    "equipment_kit": {
+      "table": "ops.equipment_kit",
+      "fields": {
+        "equipment_kit_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Identificador interno (chave substituta)"
+        },
+        "organization_id": {
+          "type": "bigint",
+          "required": true,
+          "label": "Organização (tenant) dona do registro",
+          "ref": "organization"
+        },
+        "code": {
+          "type": "text",
+          "required": true,
+          "label": "Código do kit"
+        },
+        "name": {
+          "type": "text",
+          "required": true,
+          "label": "Nome"
+        },
+        "description": {
+          "type": "text",
+          "required": false,
+          "label": "Descrição"
+        },
+        "vehicle_category": {
+          "type": "core.vehicle_category",
+          "required": false,
+          "label": "Categoria de veículo a que se aplica"
+        },
+        "version": {
+          "type": "integer",
+          "required": false,
+          "label": "Versão do kit"
+        },
+        "is_active": {
+          "type": "boolean",
+          "required": false,
+          "label": "Registro ativo? Preferir desativar a apagar"
+        },
+        "created_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Data/hora de criação do registro"
+        },
+        "updated_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Data/hora da última alteração (trigger)"
+        },
+        "created_by": {
+          "type": "bigint",
+          "required": false,
+          "label": "Usuário que criou"
+        },
+        "updated_by": {
+          "type": "bigint",
+          "required": false,
+          "label": "Usuário que alterou por último"
+        },
+        "deleted_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Exclusão lógica (soft delete): preenchido = excluído"
+        }
+      },
+      "pk": "equipment_kit_id"
+    },
+    "equipment_kit_item": {
+      "table": "ops.equipment_kit_item",
+      "fields": {
+        "equipment_kit_item_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Identificador interno (chave substituta)"
+        },
+        "equipment_kit_id": {
+          "type": "bigint",
+          "required": true,
+          "label": "Kit",
+          "ref": "equipment_kit"
+        },
+        "equipment_category_id": {
+          "type": "bigint",
+          "required": true,
+          "label": "Categoria exigida",
+          "ref": "equipment_category"
+        },
+        "equipment_model_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Modelo específico (NULL = qualquer da categoria)",
+          "ref": "equipment_model"
+        },
+        "quantity_required": {
+          "type": "smallint",
+          "required": false,
+          "label": "Quantidade exigida"
+        },
+        "is_mandatory": {
+          "type": "boolean",
+          "required": false,
+          "label": "Obrigatório? (falta gera alerta)"
+        },
+        "notes": {
+          "type": "text",
+          "required": false,
+          "label": "Observações livres"
+        },
+        "created_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Data/hora de criação do registro"
+        }
+      },
+      "pk": "equipment_kit_item_id"
+    },
+    "vehicle_location_assignment": {
+      "table": "ops.vehicle_location_assignment",
+      "fields": {
+        "vehicle_location_assignment_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Identificador interno (chave substituta)"
+        },
+        "vehicle_id": {
+          "type": "bigint",
+          "required": true,
+          "label": "Veículo",
+          "ref": "vehicle"
+        },
+        "location_id": {
+          "type": "bigint",
+          "required": true,
+          "label": "Sede",
+          "ref": "location"
+        },
+        "assignment_type": {
+          "type": "ops.assignment_type",
+          "required": false,
+          "label": "Tipo de vínculo"
+        },
+        "valid_from": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Início da vigência"
+        },
+        "valid_to": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Fim da vigência (NULL = vigente)"
+        },
+        "reason": {
+          "type": "text",
+          "required": false,
+          "label": "Motivo"
+        },
+        "document_number": {
+          "type": "text",
+          "required": false,
+          "label": "Documento de autorização/transferência"
+        },
+        "created_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Data/hora de criação do registro"
+        },
+        "updated_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Data/hora da última alteração (trigger)"
+        },
+        "created_by": {
+          "type": "bigint",
+          "required": false,
+          "label": "Usuário que criou"
+        },
+        "updated_by": {
+          "type": "bigint",
+          "required": false,
+          "label": "Usuário que alterou por último"
+        }
+      },
+      "pk": "vehicle_location_assignment_id"
+    },
+    "equipment_assignment": {
+      "table": "ops.equipment_assignment",
+      "fields": {
+        "equipment_assignment_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Identificador interno (chave substituta)"
+        },
+        "equipment_id": {
+          "type": "bigint",
+          "required": true,
+          "label": "Equipamento",
+          "ref": "equipment"
+        },
+        "vehicle_id": {
+          "type": "bigint",
+          "required": true,
+          "label": "Veículo",
+          "ref": "vehicle"
+        },
+        "compartment_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Compartimento",
+          "ref": "vehicle_compartment"
+        },
+        "assigned_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Início do vínculo"
+        },
+        "unassigned_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Fim do vínculo (NULL = vigente)"
+        },
+        "assigned_by_person_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Quem atribuiu",
+          "ref": "person"
+        },
+        "reason": {
+          "type": "text",
+          "required": false,
+          "label": "Motivo da atribuição/remoção"
+        },
+        "source_session_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Sessão RFID que originou o vínculo",
+          "ref": "scan_session"
+        },
+        "is_current": {
+          "type": "boolean",
+          "required": false,
+          "label": "Vínculo vigente (coluna gerada)"
+        },
+        "created_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Data/hora de criação do registro"
+        },
+        "updated_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Data/hora da última alteração (trigger)"
+        },
+        "created_by": {
+          "type": "bigint",
+          "required": false,
+          "label": "Usuário que criou"
+        },
+        "updated_by": {
+          "type": "bigint",
+          "required": false,
+          "label": "Usuário que alterou por último"
+        }
+      },
+      "pk": "equipment_assignment_id"
+    },
+    "movement": {
+      "table": "ops.movement",
+      "fields": {
+        "movement_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Identificador interno (chave substituta)"
+        },
+        "organization_id": {
+          "type": "bigint",
+          "required": true,
+          "label": "Organização (tenant) dona do registro",
+          "ref": "organization"
+        },
+        "equipment_id": {
+          "type": "bigint",
+          "required": true,
+          "label": "Equipamento movimentado",
+          "ref": "equipment"
+        },
+        "movement_type": {
+          "type": "ops.movement_type",
+          "required": true,
+          "label": "Tipo de movimentação"
+        },
+        "occurred_at": {
+          "type": "timestamptz",
+          "required": true,
+          "label": "Quando ocorreu de fato"
+        },
+        "recorded_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Quando foi registrada"
+        },
+        "from_vehicle_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Veículo de origem",
+          "ref": "vehicle"
+        },
+        "to_vehicle_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Veículo de destino",
+          "ref": "vehicle"
+        },
+        "from_location_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Sede de origem",
+          "ref": "location"
+        },
+        "to_location_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Sede de destino",
+          "ref": "location"
+        },
+        "detection_method": {
+          "type": "ops.detection_method",
+          "required": false,
+          "label": "Como foi detectada"
+        },
+        "reader_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Leitor (se RFID)",
+          "ref": "reader"
+        },
+        "read_event_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Leitura que originou (sem FK: tabela particionada)"
+        },
+        "session_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Sessão de conferência",
+          "ref": "scan_session"
+        },
+        "performed_by_person_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Responsável",
+          "ref": "person"
+        },
+        "latitude": {
+          "type": "core.latitude",
+          "required": false,
+          "label": "Latitude WGS84"
+        },
+        "longitude": {
+          "type": "core.longitude",
+          "required": false,
+          "label": "Longitude WGS84"
+        },
+        "notes": {
+          "type": "text",
+          "required": false,
+          "label": "Observações livres"
+        },
+        "created_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Data/hora de criação do registro"
+        }
+      },
+      "pk": "movement_id"
+    },
+    "alert": {
+      "table": "ops.alert",
+      "fields": {
+        "alert_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Identificador interno (chave substituta)"
+        },
+        "organization_id": {
+          "type": "bigint",
+          "required": true,
+          "label": "Organização (tenant) dona do registro",
+          "ref": "organization"
+        },
+        "alert_type": {
+          "type": "ops.alert_type",
+          "required": true,
+          "label": "Tipo"
+        },
+        "severity": {
+          "type": "ops.alert_severity",
+          "required": false,
+          "label": "Severidade"
+        },
+        "status": {
+          "type": "ops.alert_status",
+          "required": false,
+          "label": "Status"
+        },
+        "title": {
+          "type": "text",
+          "required": true,
+          "label": "Título curto"
+        },
+        "message": {
+          "type": "text",
+          "required": false,
+          "label": "Descrição detalhada"
+        },
+        "equipment_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Equipamento relacionado",
+          "ref": "equipment"
+        },
+        "vehicle_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Veículo relacionado",
+          "ref": "vehicle"
+        },
+        "location_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Sede relacionada",
+          "ref": "location"
+        },
+        "reader_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Leitor relacionado",
+          "ref": "reader"
+        },
+        "tag_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Tag relacionada",
+          "ref": "tag"
+        },
+        "session_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Sessão relacionada",
+          "ref": "scan_session"
+        },
+        "dedup_key": {
+          "type": "text",
+          "required": false,
+          "label": "Chave de deduplicação (evita alerta repetido enquanto aberto)"
+        },
+        "occurrence_count": {
+          "type": "integer",
+          "required": false,
+          "label": "Quantas vezes o mesmo alerta voltou a ocorrer"
+        },
+        "details": {
+          "type": "jsonb",
+          "required": false,
+          "label": "Dados estruturados do contexto"
+        },
+        "raised_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Quando foi gerado"
+        },
+        "due_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Prazo (SLA) de tratamento"
+        },
+        "notified_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Quando a notificação foi enviada"
+        },
+        "acknowledged_by": {
+          "type": "bigint",
+          "required": false,
+          "label": "Quem reconheceu",
+          "ref": "app_user"
+        },
+        "acknowledged_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Quando reconheceu"
+        },
+        "resolved_by": {
+          "type": "bigint",
+          "required": false,
+          "label": "Quem resolveu",
+          "ref": "app_user"
+        },
+        "resolved_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Quando resolveu"
+        },
+        "resolution_note": {
+          "type": "text",
+          "required": false,
+          "label": "Nota de resolução"
+        },
+        "created_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Data/hora de criação do registro"
+        },
+        "updated_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Data/hora da última alteração (trigger)"
+        },
+        "created_by": {
+          "type": "bigint",
+          "required": false,
+          "label": "Usuário que criou"
+        },
+        "updated_by": {
+          "type": "bigint",
+          "required": false,
+          "label": "Usuário que alterou por último"
+        }
+      },
+      "pk": "alert_id"
+    },
+    "maintenance_order": {
+      "table": "ops.maintenance_order",
+      "fields": {
+        "maintenance_order_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Identificador interno (chave substituta)"
+        },
+        "organization_id": {
+          "type": "bigint",
+          "required": true,
+          "label": "Organização (tenant) dona do registro",
+          "ref": "organization"
+        },
+        "order_number": {
+          "type": "text",
+          "required": true,
+          "label": "Nº da ordem (único por organização)"
+        },
+        "maintenance_type": {
+          "type": "ops.maintenance_type",
+          "required": true,
+          "label": "Tipo"
+        },
+        "status": {
+          "type": "ops.maintenance_status",
+          "required": false,
+          "label": "Status"
+        },
+        "equipment_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Equipamento (um e somente um alvo)",
+          "ref": "equipment"
+        },
+        "vehicle_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Veículo (um e somente um alvo)",
+          "ref": "vehicle"
+        },
+        "reader_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Leitor (um e somente um alvo)",
+          "ref": "reader"
+        },
+        "supplier_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Fornecedor/oficina",
+          "ref": "supplier"
+        },
+        "technician_person_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Técnico responsável",
+          "ref": "person"
+        },
+        "opened_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Abertura"
+        },
+        "scheduled_for": {
+          "type": "date",
+          "required": false,
+          "label": "Data agendada"
+        },
+        "started_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Início da execução"
+        },
+        "completed_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Conclusão"
+        },
+        "description": {
+          "type": "text",
+          "required": false,
+          "label": "Serviço solicitado"
+        },
+        "findings": {
+          "type": "text",
+          "required": false,
+          "label": "Constatações/laudo"
+        },
+        "cost_parts": {
+          "type": "numeric(14,2)",
+          "required": false,
+          "label": "Custo de peças"
+        },
+        "cost_labor": {
+          "type": "numeric(14,2)",
+          "required": false,
+          "label": "Custo de mão de obra"
+        },
+        "currency": {
+          "type": "char(3)",
+          "required": false,
+          "label": "Moeda"
+        },
+        "certificate_number": {
+          "type": "text",
+          "required": false,
+          "label": "Nº do certificado (calibração)"
+        },
+        "next_due_on": {
+          "type": "date",
+          "required": false,
+          "label": "Próximo vencimento gerado"
+        },
+        "odometer_km": {
+          "type": "numeric(10,1)",
+          "required": false,
+          "label": "Hodômetro (se veículo)"
+        },
+        "attachments": {
+          "type": "jsonb",
+          "required": false,
+          "label": "Anexos (URLs de laudos/fotos)"
+        },
+        "created_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Data/hora de criação do registro"
+        },
+        "updated_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Data/hora da última alteração (trigger)"
+        },
+        "created_by": {
+          "type": "bigint",
+          "required": false,
+          "label": "Usuário que criou"
+        },
+        "updated_by": {
+          "type": "bigint",
+          "required": false,
+          "label": "Usuário que alterou por último"
+        },
+        "deleted_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Exclusão lógica (soft delete): preenchido = excluído"
+        }
+      },
+      "pk": "maintenance_order_id"
+    },
+    "audit_log": {
+      "table": "audit.audit_log",
+      "fields": {
+        "audit_id": {
+          "type": "bigint",
+          "required": false,
+          "label": "Identificador"
+        },
+        "changed_at": {
+          "type": "timestamptz",
+          "required": false,
+          "label": "Momento da mudança"
+        },
+        "table_schema": {
+          "type": "text",
+          "required": true,
+          "label": "Schema da tabela alterada"
+        },
+        "table_name": {
+          "type": "text",
+          "required": true,
+          "label": "Nome da tabela alterada"
+        },
+        "record_pk": {
+          "type": "text",
+          "required": true,
+          "label": "Chave primária do registro (texto)"
+        },
+        "action": {
+          "type": "audit.action_type",
+          "required": true,
+          "label": "Ação"
+        },
+        "old_data": {
+          "type": "jsonb",
+          "required": false,
+          "label": "Linha antes da mudança"
+        },
+        "new_data": {
+          "type": "jsonb",
+          "required": false,
+          "label": "Linha depois da mudança"
+        },
+        "changed_columns": {
+          "type": "text[]",
+          "required": false,
+          "label": "Colunas alteradas (UPDATE)"
+        },
+        "changed_by": {
+          "type": "bigint",
+          "required": false,
+          "label": "Usuário responsável",
+          "ref": "app_user"
+        },
+        "request_id": {
+          "type": "uuid",
+          "required": false,
+          "label": "ID da requisição/transação lógica"
+        },
+        "client_ip": {
+          "type": "inet",
+          "required": false,
+          "label": "IP do cliente"
+        },
+        "application_name": {
+          "type": "text",
+          "required": false,
+          "label": "Aplicação de origem"
+        }
+      },
+      "pk": "audit_id"
+    }
+  },
+  "enums": {
+    "core.location_type": {
+      "HEADQUARTERS": "Matriz / sede principal",
+      "BRANCH": "Filial",
+      "WAREHOUSE": "Depósito / almoxarifado",
+      "DISTRIBUTION_CENTER": "Centro de distribuição",
+      "GARAGE": "Garagem / base de veículos",
+      "YARD": "Pátio",
+      "WORKSHOP": "Oficina",
+      "CUSTOMER_SITE": "Local de cliente",
+      "OTHER": "Outro"
+    },
+    "core.zone_type": {
+      "DOCK": "Doca de carga/descarga",
+      "STORAGE": "Área de armazenagem",
+      "PARKING": "Estacionamento",
+      "GATE": "Portaria / portal de saída",
+      "WORKSHOP": "Oficina",
+      "OFFICE": "Escritório",
+      "OTHER": "Outra"
+    },
+    "core.vehicle_category": {
+      "CAR": "Automóvel",
+      "MOTORCYCLE": "Motocicleta",
+      "VAN": "Van / utilitário",
+      "PICKUP": "Picape",
+      "TRUCK": "Caminhão leve/médio",
+      "HEAVY_TRUCK": "Caminhão pesado / cavalo mecânico",
+      "BUS": "Ônibus",
+      "TRAILER": "Reboque / semirreboque",
+      "AMBULANCE": "Ambulância",
+      "SPECIAL": "Veículo especial",
+      "OTHER": "Outro"
+    },
+    "core.vehicle_status": {
+      "ACTIVE": "Em operação",
+      "INACTIVE": "Inativo / parado",
+      "IN_MAINTENANCE": "Em manutenção",
+      "RESERVED": "Reservado",
+      "SOLD": "Vendido",
+      "SCRAPPED": "Baixado / sucateado",
+      "STOLEN": "Furtado / roubado"
+    },
+    "core.fuel_type": {
+      "GASOLINE": "Gasolina",
+      "ETHANOL": "Etanol",
+      "FLEX": "Flex",
+      "DIESEL": "Diesel",
+      "CNG": "GNV",
+      "ELECTRIC": "Elétrico",
+      "HYBRID": "Híbrido",
+      "OTHER": "Outro"
+    },
+    "core.ownership_type": {
+      "OWNED": "Próprio",
+      "LEASED": "Leasing / arrendado",
+      "RENTED": "Locado",
+      "THIRD_PARTY": "Terceiro / agregado"
+    },
+    "core.compartment_type": {
+      "CABIN": "Cabine",
+      "TRUNK": "Porta-malas",
+      "CARGO_BOX": "Baú / carroceria",
+      "TOOLBOX": "Caixa de ferramentas",
+      "ROOF_RACK": "Bagageiro / teto",
+      "SIDE_BAY": "Compartimento lateral",
+      "OTHER": "Outro"
+    },
+    "core.equipment_status": {
+      "IN_STOCK": "Em estoque (sem veículo)",
+      "ASSIGNED": "Atribuído a um veículo",
+      "IN_TRANSIT": "Em trânsito entre locais",
+      "IN_MAINTENANCE": "Em manutenção/calibração",
+      "LOANED": "Emprestado / cedido",
+      "QUARANTINE": "Em quarentena / investigação",
+      "LOST": "Perdido / não localizado",
+      "DISCARDED": "Descartado / baixado"
+    },
+    "core.equipment_condition": {
+      "NEW": "Novo",
+      "GOOD": "Bom",
+      "FAIR": "Regular",
+      "POOR": "Ruim",
+      "DAMAGED": "Danificado"
+    },
+    "core.person_type": {
+      "EMPLOYEE": "Funcionário",
+      "DRIVER": "Motorista",
+      "TECHNICIAN": "Técnico",
+      "CONTRACTOR": "Terceirizado",
+      "OTHER": "Outro"
+    },
+    "core.user_role": {
+      "ADMIN": "Administrador",
+      "MANAGER": "Gestor de sede/frota",
+      "OPERATOR": "Operador (conferência)",
+      "AUDITOR": "Auditor (somente leitura + relatórios)",
+      "VIEWER": "Visualizador",
+      "SERVICE": "Conta de serviço / integração"
+    },
+    "rfid.tag_type": {
+      "UHF_EPC_GEN2": "UHF EPC Class1 Gen2 (ISO 18000-63)",
+      "UHF_EPC_GEN2V2": "UHF EPC Gen2v2 (com autenticação)",
+      "HF_ISO15693": "HF 13,56 MHz ISO 15693",
+      "HF_NFC": "HF 13,56 MHz NFC / ISO 14443",
+      "LF_125KHZ": "LF 125 kHz",
+      "ACTIVE_BLE": "Ativa Bluetooth Low Energy",
+      "ACTIVE_2_4GHZ": "Ativa 2,4 GHz"
+    },
+    "rfid.tag_form_factor": {
+      "ADHESIVE_LABEL": "Etiqueta adesiva",
+      "HARD_TAG": "Tag rígida",
+      "ON_METAL": "Tag para metal",
+      "WINDSHIELD": "Para-brisa (veículo)",
+      "CABLE_TIE": "Abraçadeira",
+      "EMBEDDED": "Embutida no equipamento",
+      "KEY_FOB": "Chaveiro",
+      "CARD": "Cartão / crachá"
+    },
+    "rfid.tag_status": {
+      "NEW": "Virgem (ainda não codificada)",
+      "ENCODED": "Codificada, não vinculada",
+      "ACTIVE": "Ativa e vinculada",
+      "DAMAGED": "Danificada",
+      "LOST": "Perdida",
+      "RETIRED": "Aposentada"
+    },
+    "rfid.binding_entity": {
+      "EQUIPMENT": "Equipamento",
+      "VEHICLE": "Veículo",
+      "PERSON": "Pessoa (crachá)",
+      "LOCATION": "Sede / local"
+    },
+    "rfid.reader_type": {
+      "FIXED_PORTAL": "Portal fixo (multi-antena)",
+      "FIXED_SINGLE_ANTENNA": "Leitor fixo de antena única",
+      "HANDHELD": "Coletor portátil",
+      "VEHICLE_MOUNTED": "Instalado no veículo",
+      "DESKTOP_ENCODER": "Mesa de codificação",
+      "GATEWAY_BLE": "Gateway BLE"
+    },
+    "rfid.reader_status": {
+      "ONLINE": "Online",
+      "OFFLINE": "Offline",
+      "DEGRADED": "Degradado (erros/antena)",
+      "MAINTENANCE": "Em manutenção",
+      "DECOMMISSIONED": "Desativado"
+    },
+    "rfid.reader_protocol": {
+      "LLRP": "LLRP (EPCglobal)",
+      "MQTT": "MQTT",
+      "HTTP_REST": "HTTP / REST",
+      "WEBSOCKET": "WebSocket",
+      "SERIAL": "Serial / USB",
+      "TCP_RAW": "TCP bruto",
+      "VENDOR_SDK": "SDK do fabricante"
+    },
+    "rfid.rf_region": {
+      "ANATEL_BR": "Brasil (902-907,5 / 915-928 MHz)",
+      "FCC_US": "EUA (902-928 MHz)",
+      "ETSI_EU": "Europa (865-868 MHz)",
+      "OTHER": "Outra"
+    },
+    "rfid.antenna_polarization": {
+      "LINEAR": "Linear",
+      "CIRCULAR_RIGHT": "Circular à direita",
+      "CIRCULAR_LEFT": "Circular à esquerda"
+    },
+    "rfid.read_direction": {
+      "IN": "Entrada",
+      "OUT": "Saída",
+      "UNKNOWN": "Indeterminada"
+    },
+    "rfid.read_source": {
+      "FIXED_READER": "Leitor fixo",
+      "HANDHELD": "Coletor portátil",
+      "MOBILE_APP": "App móvel",
+      "IMPORT": "Importação em lote",
+      "SIMULATOR": "Simulador / testes"
+    },
+    "rfid.session_type": {
+      "VEHICLE_CHECK_OUT": "Conferência na saída do veículo",
+      "VEHICLE_CHECK_IN": "Conferência no retorno do veículo",
+      "VEHICLE_AUDIT": "Auditoria avulsa de veículo",
+      "LOCATION_INVENTORY": "Inventário de sede/zona",
+      "SPOT_CHECK": "Checagem pontual",
+      "PORTAL_PASS": "Passagem por portal"
+    },
+    "rfid.session_status": {
+      "OPEN": "Aberta",
+      "IN_PROGRESS": "Em leitura",
+      "COMPLETED": "Concluída sem divergências",
+      "COMPLETED_WITH_DIVERGENCE": "Concluída com divergências",
+      "CANCELLED": "Cancelada",
+      "EXPIRED": "Expirada (timeout)"
+    },
+    "rfid.result_status": {
+      "OK": "Esperado e lido",
+      "MISSING": "Esperado e NÃO lido",
+      "EXTRA": "Lido mas não esperado no veículo",
+      "UNKNOWN_TAG": "Tag lida sem cadastro no sistema",
+      "WRONG_VEHICLE": "Equipamento pertence a outro veículo",
+      "INACTIVE_TAG": "Tag lida com status inativo/perdida/aposentada",
+      "DAMAGED": "Lido mas marcado como danificado"
+    },
+    "rfid.resolution_status": {
+      "PENDING": "Pendente",
+      "ACKNOWLEDGED": "Ciente",
+      "RESOLVED": "Resolvido",
+      "IGNORED": "Ignorado (justificado)",
+      "ESCALATED": "Escalado"
+    },
+    "ops.movement_type": {
+      "LOAD": "Carregado no veículo",
+      "UNLOAD": "Descarregado do veículo",
+      "CHECK_IN": "Entrada na sede",
+      "CHECK_OUT": "Saída da sede",
+      "TRANSFER_VEHICLE": "Transferência entre veículos",
+      "TRANSFER_LOCATION": "Transferência entre sedes",
+      "LOSS": "Perda registrada",
+      "FOUND": "Item reencontrado",
+      "MAINTENANCE_OUT": "Enviado para manutenção",
+      "MAINTENANCE_IN": "Retorno de manutenção",
+      "DISPOSAL": "Baixa / descarte",
+      "ADJUSTMENT": "Ajuste manual"
+    },
+    "ops.detection_method": {
+      "RFID_PORTAL": "Portal RFID",
+      "RFID_HANDHELD": "Coletor RFID",
+      "MANUAL": "Lançamento manual",
+      "BARCODE": "Código de barras / QR",
+      "SYSTEM": "Regra do sistema"
+    },
+    "ops.assignment_type": {
+      "BASE": "Sede base (permanente)",
+      "TEMPORARY": "Alocação temporária",
+      "TRANSFER": "Transferência definitiva em andamento"
+    },
+    "ops.alert_type": {
+      "EQUIPMENT_MISSING": "Equipamento ausente",
+      "UNAUTHORIZED_EXIT": "Saída não autorizada",
+      "UNKNOWN_TAG_DETECTED": "Tag desconhecida detectada",
+      "WRONG_VEHICLE": "Equipamento no veículo errado",
+      "KIT_INCOMPLETE": "Kit do veículo incompleto",
+      "READER_OFFLINE": "Leitor offline",
+      "LOW_READ_RATE": "Taxa de leitura baixa",
+      "TAG_DUPLICATED": "EPC duplicado",
+      "CALIBRATION_DUE": "Calibração vencendo/vencida",
+      "MAINTENANCE_DUE": "Manutenção vencendo/vencida",
+      "WARRANTY_EXPIRING": "Garantia expirando",
+      "GEOFENCE_VIOLATION": "Violação de geofence"
+    },
+    "ops.alert_severity": {
+      "INFO": "Informativo",
+      "LOW": "Baixa",
+      "MEDIUM": "Média",
+      "HIGH": "Alta",
+      "CRITICAL": "Crítica"
+    },
+    "ops.alert_status": {
+      "OPEN": "Aberto",
+      "ACKNOWLEDGED": "Reconhecido",
+      "IN_PROGRESS": "Em tratamento",
+      "RESOLVED": "Resolvido",
+      "DISMISSED": "Descartado"
+    },
+    "ops.maintenance_type": {
+      "PREVENTIVE": "Preventiva",
+      "CORRECTIVE": "Corretiva",
+      "CALIBRATION": "Calibração",
+      "INSPECTION": "Inspeção",
+      "UPGRADE": "Atualização / upgrade"
+    },
+    "ops.maintenance_status": {
+      "SCHEDULED": "Agendada",
+      "IN_PROGRESS": "Em execução",
+      "COMPLETED": "Concluída",
+      "CANCELLED": "Cancelada",
+      "OVERDUE": "Atrasada"
+    },
+    "audit.action_type": {
+      "INSERT": "Inclusão",
+      "UPDATE": "Alteração",
+      "DELETE": "Exclusão",
+      "TRUNCATE": "Truncate"
+    }
+  }
+}

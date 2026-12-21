@@ -1,8 +1,11 @@
 .env
-.env.core-validation
-src/.env
-__pycache__/
+.env.rfid
+.rfid-local/
 .venv/
+__pycache__/
+.ruff_cache/
 node_modules/
 frontend/dist/
-backend/app/inventory.sqlite3*
+tmp/
+*.dump
+*.sqlite3*
