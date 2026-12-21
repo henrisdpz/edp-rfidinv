@@ -109,7 +109,8 @@ def policy(db):
 
 
 def check_access(request, user, rules):
-    path = request.scope["route"].path.removeprefix("/api/v1/")
+    # Nested FastAPI routers can expose the route template without the API prefix.
+    path = request.scope["route"].path.removeprefix("/api/v1/").lstrip("/")
     if path.startswith("auth/"):
         return
     scoped = user["scope_site"]

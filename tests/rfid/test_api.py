@@ -12,7 +12,8 @@ from db.seed import seed
 
 from apps.api.database import connect, migrate, one
 from apps.api.jobs import run
-from apps.api.main import REPORTS, app
+from apps.api.main import app
+from apps.api.report_queries import REPORTS
 
 
 @unittest.skipUnless(os.getenv("RFID_TEST_DATABASE_URL"), "Defina RFID_TEST_DATABASE_URL com um banco de testes vazio")

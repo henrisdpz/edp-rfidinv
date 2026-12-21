@@ -19,6 +19,7 @@ O ponto de entrada no Windows é `./start.ps1`.
 | Pasta | Conteúdo |
 | --- | --- |
 | `apps/api/` | API v1, serviços, regras, acesso ao banco e worker |
+| `apps/api/routers/` | Rotas de autenticação, cadastros, equipamentos, sessões, monitoramento, relatórios, geolocalização e administração |
 | `apps/field/` | Coleta offline, leitor e service worker |
 | `apps/web/` | Cliente HTTP compartilhado e recursos estáticos do coletor |
 | `frontend/src/rfid/` | Entrada React, cadastros e estilos da gestão principal |
@@ -26,6 +27,10 @@ O ponto de entrada no Windows é `./start.ps1`.
 | `db/` | Esquema gerado, migrações versionadas e dados de demonstração |
 | `tests/` | Testes Python de RFID, testes do leitor e navegador |
 | `docs/` | Contrato OpenAPI, decisões de arquitetura e planilha do esquema |
+
+Na API, `main.py` monta a aplicação e registra os roteadores. As dependências de conexão, sessão e perfil ficam em `dependencies.py`. As consultas compartilhadas de relatórios e de confirmação de perda ficam em `report_queries.py`. Para adicionar uma operação, use o roteador do domínio e mantenha as regras nos serviços.
+
+Na gestão, `frontend/src/rfid/main.jsx` inicia a sessão e aplica o tema. O módulo `workspace.jsx` cuida da navegação, busca e seleção da tela. O módulo `records-page.jsx` carrega os dados e organiza as listagens, enquanto `records.js` concentra os formulários e ações de cadastro.
 
 Para desenvolver com atualização automática, inicie a API com `./start.ps1` e rode `npm run dev --prefix frontend` em outro terminal. O Vite da gestão usa a porta 5174. O comando `npm run build --prefix frontend` compila o RFID em `frontend/dist/`.
 
