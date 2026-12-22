@@ -1,0 +1,35 @@
+# Apply after compose.hml.yaml, on the Lightsail host only.
+services:
+  init:
+    image: smarttrack-hml-app:${HML_REVISION:?missing revision}
+    command: ["python", "-m", "apps.api.database"]
+    environment: !override
+      RFID_DATABASE_URL: postgresql://rfid:${RFID_DB_PASSWORD}@postgres:5432/rfid
+  api:
+    image: smarttrack-hml-app:${HML_REVISION}
+    environment:
+      RFID_HTTPS: "1"
+      FORWARDED_ALLOW_IPS: "172.30.74.2"
+    networks: [default, edge]
+  worker:
+    image: smarttrack-hml-app:${HML_REVISION}
+  caddy:
+    networks:
+      edge:
+        ipv4_address: 172.30.74.2
+    environment:
+      PUBLIC_IP: ${PUBLIC_IP:?missing static IP}
+    ports: !override
+      - "127.0.0.1:8080:8080"
+      - "0.0.0.0:80:80"
+      - "0.0.0.0:443:443"
+    volumes: !override
+      - ./deploy/Caddyfile.https:/etc/caddy/Caddyfile:ro
+      - /var/lib/smarttrack-acme:/webroot:ro
+      - /etc/letsencrypt/live/smarttrack-hml:/etc/letsencrypt/live/smarttrack-hml:ro
+      - /etc/letsencrypt/archive/smarttrack-hml:/etc/letsencrypt/archive/smarttrack-hml:ro
+networks:
+  edge:
+    ipam:
+      config:
+        - subnet: 172.30.74.0/29

@@ -1,0 +1,42 @@
+{
+	auto_https off
+	default_sni {$PUBLIC_IP}
+	servers {
+		protocols h1 h2
+	}
+}
+
+:80 {
+	handle /.well-known/acme-challenge/* {
+		root * /webroot
+		file_server
+	}
+	handle {
+		redir https://{$PUBLIC_IP}{uri} 308
+	}
+}
+
+:8080 {
+	reverse_proxy api:8000
+}
+
+https://{$PUBLIC_IP} {
+	tls /etc/letsencrypt/live/smarttrack-hml/fullchain.pem /etc/letsencrypt/live/smarttrack-hml/privkey.pem
+	header {
+		-Server
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy no-referrer
+		X-Robots-Tag "noindex, nofollow"
+	}
+	respond /docs* 404
+	respond /redoc* 404
+	respond /openapi.json 404
+	request_body {
+		max_size 16MB
+	}
+	encode zstd gzip
+	reverse_proxy api:8000 {
+		header_up X-Forwarded-For {remote_host}
+	}
+}

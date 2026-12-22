@@ -1,7 +1,7 @@
 import json
 import logging
 import time
-from collections import Counter, defaultdict
+from collections import Counter
 from uuid import uuid4
 
 import psycopg
@@ -29,7 +29,25 @@ app = FastAPI(title="SmartTrack RFID", version="1.0")
 app.state.oidc = integrations.register_oidc(app)
 api = APIRouter(prefix="/api/v1")
 metrics = Counter()
-rates = defaultdict(int)
+rates = Counter()
+rate_minute = -1
+
+
+def retry_after(address, method, path, now):
+    """Fixed windows for the single Uvicorn process, before any database work."""
+    global rate_minute
+    minute = int(now // 60)
+    if minute != rate_minute:
+        rates.clear()
+        rate_minute = minute
+    rates[address] += 1
+    if rates[address] > 600:
+        return 60 - int(now % 60)
+    if method == "POST" and path.rstrip("/") == "/api/v1/auth/login":
+        rates[address, "login"] += 1
+        if rates[address, "login"] > 10:
+            return 60 - int(now % 60)
+    return 0
 
 
 def problem(request, status, detail):
@@ -76,14 +94,11 @@ async def conflict(request, exc):
 async def logging_request(request: Request, call_next):
     start = time.monotonic()
     request.state.rid = str(uuid4())
-    bucket = (request.client.host if request.client else "", int(start // 60))
-    if len(rates) > 500:
-        for k in list(rates):
-            if k[1] != bucket[1]:
-                rates.pop(k, None)
-    rates[bucket] += 1
-    if rates[bucket] > 600:
+    wait = retry_after(request.client.host if request.client else "", request.method,
+                       request.url.path, start)
+    if wait:
         response = problem(request, 429, "Aguarde um minuto.")
+        response.headers["Retry-After"] = str(wait)
     else:
         try:
             response = await call_next(request)

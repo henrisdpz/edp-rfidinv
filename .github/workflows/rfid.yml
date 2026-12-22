@@ -32,7 +32,8 @@ jobs:
       - run: |
           docker compose config --quiet
           docker compose -p smarttrack-hml -f compose.yaml -f deploy/compose.hml.yaml config --quiet
-          bash -n deploy/hml.sh
+          for script in deploy/*.sh; do bash -n "$script"; done
+          PUBLIC_IP=192.0.2.10 HML_REVISION=test docker compose -p smarttrack-hml -f compose.yaml -f deploy/compose.hml.yaml -f deploy/compose.https.yaml config --quiet
         env:
           RFID_DB_PASSWORD: test_only
           RFID_ADMIN_PASSWORD: test_only

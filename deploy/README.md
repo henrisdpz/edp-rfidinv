@@ -19,4 +19,12 @@ O Caddy atende somente em `127.0.0.1:8080`. Para usar a gestão e o coletor pelo
 ssh -N -L 127.0.0.1:8080:127.0.0.1:8080 ubuntu@IP_ATUAL
 ```
 
-O servidor não recebe atualizações automáticas do GitHub. Para atualizar, faça backup do banco, confira o CI em `develop`, atualize a cópia com `git pull --ff-only` e execute o instalador novamente. O banco e o worker ficam na rede interna do Compose. Produção requer credenciais, volumes e configuração de acesso próprios.
+## Homologação pública pelo IP estático
+
+O host usa o projeto Docker existente, o arquivo privado `/home/ubuntu/smarttrack-hml/.env.hml` e as configurações instaladas em `/opt/smarttrack-hml`. Depois da instalação HTTPS, não execute `hml.sh` sobre esse projeto. O perfil interno substituiria a configuração pública.
+
+Pré-requisitos para habilitar os timers incluem o banco inicializado, o serviço `smarttrack-pgbackup.service`, as imagens locais do PostgreSQL 16 e Caddy 2, a rede livre 172.30.74.0/29 e o certificado Certbot `smarttrack-hml` já emitido pelo perfil shortlived, com o webroot `/webroot` montado em `/var/lib/smarttrack-acme`. Execute `sudo PUBLIC_IP=IP_DA_INSTANCIA bash deploy/install-timers.sh` na revisão conferida. O Certbot verifica a renovação a cada seis horas. Mantenha a porta 80 disponível para o desafio HTTP e redirecionamento.
+
+O serviço de publicação consulta o GitHub a cada três minutos. Exige o repositório público original, o SHA atual de develop e sucesso dos jobs inventory e release do workflow rfid.yml em push. Ele constrói o aplicativo pelo SHA, faz backup, aplica migrações sem recriar dados de demonstração e verifica a API, as duas interfaces e o worker. Apenas quem pode publicar em develop deve ter permissão de atualizar esse código. Alterações da infraestrutura, inclusive Compose e scripts, exigem reinstalação revisada no host.
+
+Confira `sudo cat /opt/smarttrack-hml/deployed` e `sudo journalctl -u smarttrack-publish-hml.service`. Em falha na ativação, o serviço tenta recuperar a imagem anterior se houver uma revisão registrada. O banco não é revertido automaticamente. Após corrigir a causa, publique outra revisão ou remova o marcador `/opt/smarttrack-hml/failed` e inicie o serviço novamente. Para suspender publicações use `sudo systemctl disable --now smarttrack-publish-hml.timer`.
