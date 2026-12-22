@@ -10,7 +10,10 @@ services:
     environment:
       RFID_HTTPS: "1"
       FORWARDED_ALLOW_IPS: "172.30.74.2"
-    networks: [default, edge]
+    networks:
+      default: {}
+      edge:
+        ipv4_address: 172.30.74.3
   worker:
     image: smarttrack-hml-app:${HML_REVISION}
   caddy:
