@@ -1,0 +1,15 @@
+services:
+  postgres:
+    restart: unless-stopped
+  api:
+    restart: unless-stopped
+    ports: !reset []
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "127.0.0.1:8080:80"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro

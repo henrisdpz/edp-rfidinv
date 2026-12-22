@@ -1,5 +1,6 @@
 .env
 .env.rfid
+.env.hml
 .rfid-local/
 .venv/
 __pycache__/

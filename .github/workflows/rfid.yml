@@ -29,7 +29,10 @@ jobs:
       - run: python -m unittest discover -s tests -v
       - run: npm ci --prefix frontend && npm run build --prefix frontend
       - run: node --test tests/reader.test.mjs
-      - run: docker compose config --quiet
+      - run: |
+          docker compose config --quiet
+          docker compose -p smarttrack-hml -f compose.yaml -f deploy/compose.hml.yaml config --quiet
+          bash -n deploy/hml.sh
         env:
           RFID_DB_PASSWORD: test_only
           RFID_ADMIN_PASSWORD: test_only
@@ -51,3 +54,20 @@ jobs:
           curl --retry 10 --retry-connrefused --fail http://127.0.0.1:8197/api/v1/health
           export TEST_CODE=$(python -c 'import pyotp,os; print(pyotp.TOTP(os.environ["RFID_OTP_SECRET"]).now())')
           node tests/offline.cjs
+
+  release:
+    needs: inventory
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    environment: ${{ github.ref == 'refs/heads/main' && 'production' || 'homologacao' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Preparar pacote da revisão aprovada
+        run: git archive --format=tar.gz --output=smarttrack.tar.gz HEAD
+      - uses: actions/upload-artifact@v4
+        with:
+          name: smarttrack-${{ github.ref_name }}-${{ github.sha }}
+          path: smarttrack.tar.gz
+          if-no-files-found: error
